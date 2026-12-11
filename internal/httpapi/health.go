@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/labstack/echo/v5"
+	"github.com/danielgtaylor/huma/v2"
 )
 
 // Pinger 는 "Ping 으로 살아 있는지 물을 수 있는 것"이다. pgxpool.Pool 과 redis.Client 가 이 모양을 갖는다.
@@ -17,11 +17,19 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// healthResponse 는 Spring Actuator 가 주는 모양이다.
+// HealthBody 는 Spring Actuator 가 주는 모양이다.
 // 상세(show-details)를 끈 Spring 은 status 와, probe 그룹을 켰을 때 groups 만 준다.
-type healthResponse struct {
-	Status string   `json:"status"`
-	Groups []string `json:"groups,omitempty"`
+type HealthBody struct {
+	Status string   `json:"status" enum:"UP,DOWN,OUT_OF_SERVICE" example:"UP"`
+	Groups []string `json:"groups,omitempty" example:"[\"liveness\",\"readiness\"]"`
+}
+
+// HealthOutput 은 Huma 의 출력 구조체다. 필드 이름에 뜻이 있다:
+//   - Status int 는 응답 상태 코드가 된다 (Body 안의 status 와 다른 것)
+//   - Body 는 JSON 본문이 된다
+type HealthOutput struct {
+	Status int
+	Body   HealthBody
 }
 
 const (
@@ -53,14 +61,35 @@ func NewHealth(checks map[string]Pinger, logger *slog.Logger) *Health {
 // MarkShuttingDown 은 readiness 를 내려 새 요청이 들어오지 않게 한다.
 func (h *Health) MarkShuttingDown() { h.shuttingDown.Store(true) }
 
-func (h *Health) register(e *echo.Echo) {
-	e.GET("/actuator/health", h.aggregate)
-	e.GET("/actuator/health/liveness", h.liveness)
-	e.GET("/actuator/health/readiness", h.readiness)
+// register 는 Huma 에 작업(operation) 세 개를 올린다. 이 정보가 그대로 OpenAPI 문서가 된다.
+func (h *Health) register(api huma.API) {
+	tags := []string{"actuator"}
+	huma.Register(api, huma.Operation{
+		OperationID: "health",
+		Method:      http.MethodGet,
+		Path:        "/actuator/health",
+		Summary:     "Postgres·Redis 상태 (하나라도 실패하면 503 DOWN)",
+		Tags:        tags,
+	}, h.aggregate)
+	huma.Register(api, huma.Operation{
+		OperationID: "health-liveness",
+		Method:      http.MethodGet,
+		Path:        "/actuator/health/liveness",
+		Summary:     "쿠버네티스 liveness probe",
+		Tags:        tags,
+	}, h.liveness)
+	huma.Register(api, huma.Operation{
+		OperationID: "health-readiness",
+		Method:      http.MethodGet,
+		Path:        "/actuator/health/readiness",
+		Summary:     "쿠버네티스 readiness probe (종료 중이면 503)",
+		Tags:        tags,
+	}, h.readiness)
 }
 
-func (h *Health) aggregate(c *echo.Context) error {
-	ctx, cancel := context.WithTimeout(c.Request().Context(), h.timeout)
+// Huma 핸들러 모양: func(ctx, *입력) (*출력, error). 입력이 없으면 *struct{} 를 받는다.
+func (h *Health) aggregate(ctx context.Context, _ *struct{}) (*HealthOutput, error) {
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 
 	// 검사를 동시에 돌린다. goroutine 은 가벼운 스레드이고, WaitGroup.Go 는 "띄우고 끝날 때까지 세기"를 한 번에 한다.
@@ -76,22 +105,21 @@ func (h *Health) aggregate(c *echo.Context) error {
 	}
 	wg.Wait()
 
-	resp := healthResponse{Status: statusUp, Groups: []string{"liveness", "readiness"}}
-	code := http.StatusOK
+	out := &HealthOutput{Status: http.StatusOK, Body: HealthBody{Status: statusUp, Groups: []string{"liveness", "readiness"}}}
 	if failed.Load() {
-		resp.Status = statusDown
-		code = http.StatusServiceUnavailable
+		out.Status = http.StatusServiceUnavailable
+		out.Body.Status = statusDown
 	}
-	return c.JSON(code, resp)
+	return out, nil
 }
 
-func (h *Health) liveness(c *echo.Context) error {
-	return c.JSON(http.StatusOK, healthResponse{Status: statusUp})
+func (h *Health) liveness(_ context.Context, _ *struct{}) (*HealthOutput, error) {
+	return &HealthOutput{Status: http.StatusOK, Body: HealthBody{Status: statusUp}}, nil
 }
 
-func (h *Health) readiness(c *echo.Context) error {
+func (h *Health) readiness(_ context.Context, _ *struct{}) (*HealthOutput, error) {
 	if h.shuttingDown.Load() {
-		return c.JSON(http.StatusServiceUnavailable, healthResponse{Status: statusOutOfService})
+		return &HealthOutput{Status: http.StatusServiceUnavailable, Body: HealthBody{Status: statusOutOfService}}, nil
 	}
-	return c.JSON(http.StatusOK, healthResponse{Status: statusUp})
+	return &HealthOutput{Status: http.StatusOK, Body: HealthBody{Status: statusUp}}, nil
 }

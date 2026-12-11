@@ -19,8 +19,9 @@ Kukie API 서버([durokukie/kukie-server](https://github.com/durokukie/kukie-ser
 
 | Spring 에서 | 여기서 |
 | -- | -- |
-| Spring MVC | [Echo v5](https://echo.labstack.com) |
-| Bean Validation | go-playground/validator (2단계부터) |
+| Spring MVC | [Echo v5](https://echo.labstack.com) (라우터) + [Huma v2](https://huma.rocks) (핸들러 입출력·검증) |
+| springdoc (Swagger) | Huma 가 핸들러에서 OpenAPI 를 만든다 → `api/openapi.yaml` |
+| Bean Validation | Huma 구조체 태그 (`minLength`, `format:"email"` …) |
 | JPA | [sqlc](https://sqlc.dev) — SQL 을 쓰면 Go 코드가 생긴다 (`db/queries` → `internal/store`) |
 | Flyway | [goose](https://github.com/pressly/goose) — Flyway 이력을 넘겨받는다 |
 | HikariCP | pgx (`pgxpool`) |
@@ -36,13 +37,16 @@ Kukie API 서버([durokukie/kukie-server](https://github.com/durokukie/kukie-ser
 cmd/server        서버 main
 cmd/migrate       스키마 올리기 main (한 번 돌고 끝남)
 internal/config   환경변수 → 설정
-internal/httpapi  Echo 조립: 미들웨어, 오류 모양, /actuator/health, 도메인별 경로 목록(routes.go)
+api/openapi.yaml   코드에서 뽑은 API 설명서 (make openapi)
+internal/httpapi  Echo + Huma 조립: 미들웨어, 오류 모양, /actuator/health, 도메인별 경로 목록(routes.go)
 internal/migrate  goose + Flyway 넘겨받기
 internal/platform Postgres·Redis 연결
 internal/store    sqlc 가 만든 코드 (손으로 고치지 않음)
 db/migrations     스키마 (Flyway V1~V39 사본 + 앞으로의 goose 파일)
 db/queries        sqlc 가 읽는 SQL
 ```
+
+핸들러 쓰는 규칙(Kotlin 과 같은 응답을 내려고 지키는 것)은 [docs/handlers.md](docs/handlers.md).
 
 `internal/` 아래 패키지는 이 모듈 밖에서 import 할 수 없다(Go 가 막아 준다). 도메인을 옮길 때마다 `internal/<도메인>` 을 만들고 `routes.go` 의 목록에 붙인다.
 
@@ -56,6 +60,7 @@ make up                # Postgres 18 · Redis 8 (kukie-server 컴포즈와 같�
 make migrate           # 빈 DB 에 스키마 39 개를 올린다
 make run               # http://localhost:8080
 curl localhost:8080/actuator/health   # {"status":"UP","groups":["liveness","readiness"]}
+open http://localhost:8080/docs     # API 설명서 화면 (.env 의 API_DOCS_ENABLED=true)
 ```
 
 | 명령 | 하는 일 |
@@ -63,6 +68,7 @@ curl localhost:8080/actuator/health   # {"status":"UP","groups":["liveness","rea
 | `make test` | 빠른 테스트 (컨테이너 시험 제외) |
 | `make test-all` | Postgres 컨테이너 시험까지 |
 | `make lint` / `make fmt` | golangci-lint |
+| `make openapi` | 핸들러를 바꾼 뒤 `api/openapi.yaml` 다시 뽑기 |
 | `make sqlc` | `db/queries` 를 고친 뒤 코드 다시 만들기 |
 | `make image` | 지금 기계 아키텍처로 이미지 (amd64·arm64 는 CI 가 확인) |
 

@@ -1,4 +1,8 @@
-// Package httpapi 는 HTTP 서버(Echo)를 조립한다: 미들웨어, 오류 처리, 도메인별 경로.
+// Package httpapi 는 HTTP 서버를 조립한다: Echo(라우터) 위에 Huma(작업 정의 + OpenAPI)를 얹는다.
+//
+//   - Echo  : 요청을 받아 경로로 나눈다. 미들웨어, 없는 경로(404)·메서드 틀림(405)·panic 처리.
+//   - Huma  : 핸들러를 "입력 구조체 → 출력 구조체" 함수로 쓰게 해 준다. 요청 읽기·검증·응답 쓰기를 대신하고,
+//     등록한 작업들로 OpenAPI 문서(openapi.yaml)를 자동으로 만든다. Spring 의 springdoc 과 비슷하다.
 package httpapi
 
 import (
@@ -6,6 +10,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humaecho"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 )
@@ -15,20 +21,36 @@ import (
 type Deps struct {
 	Logger *slog.Logger
 	Health *Health
+	// APIDocs 가 true 면 /openapi.json·/openapi.yaml·/docs 를 연다 (Kotlin 처럼 dev·로컬만).
+	APIDocs bool
 }
 
-// New 는 경로까지 다 붙은 Echo 를 만든다.
-func New(d Deps) *echo.Echo {
+// New 는 경로까지 다 붙은 HTTP 핸들러를 만든다. 두 번째 값은 OpenAPI 문서를 뽑을 때 쓴다.
+func New(d Deps) (*echo.Echo, huma.API) {
 	e := echo.New()
 	e.Logger = d.Logger
-	e.HTTPErrorHandler = errorHandler(d.Logger)
+	e.HTTPErrorHandler = echoErrorHandler(d.Logger)
 
 	e.Use(middleware.Recover())
 	e.Use(requestLogger(d.Logger))
 
-	d.Health.register(e)
-	registerDomains(e, d)
-	return e
+	api := humaecho.New(e, humaConfig(d.APIDocs))
+	d.Health.register(api)
+	registerDomains(api, d)
+	return e, api
+}
+
+// humaConfig 는 Huma 기본 설정에서 Kotlin 과 다른 부분을 끈다.
+func humaConfig(docs bool) huma.Config {
+	cfg := huma.DefaultConfig("Kukie API", "0.1.0")
+	cfg.Info.Description = "Kukie API 서버 (Go). 화면은 /api 아래로 부르고 Caddy 가 /api 를 뗀다."
+	cfg.Servers = []*huma.Server{{URL: "/api"}}
+	// 기본값은 응답 본문에 "$schema" 필드와 Link 헤더를 넣는다. Kotlin 응답 모양과 달라지므로 끈다.
+	cfg.CreateHooks = nil
+	if !docs {
+		cfg.OpenAPIPath, cfg.DocsPath, cfg.SchemasPath = "", "", ""
+	}
+	return cfg
 }
 
 // requestLogger 는 요청마다 한 줄을 남긴다. probe 는 몇 초마다 오므로 debug 로 낮춘다.

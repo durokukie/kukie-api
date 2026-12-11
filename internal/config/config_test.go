@@ -22,6 +22,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, slog.LevelInfo, cfg.LogLevel)
 	assert.Equal(t, "json", cfg.LogFormat)
 	assert.Equal(t, 20*time.Second, cfg.ShutdownTimeout)
+	assert.False(t, cfg.APIDocs)
 	assert.Equal(t, "postgres://kukie:kukie@localhost:5432/kukie", cfg.Database.URL)
 	assert.Equal(t, "localhost:6379", cfg.Redis.Addr)
 }
