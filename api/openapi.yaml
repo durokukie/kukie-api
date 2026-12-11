@@ -9,6 +9,100 @@ components:
       required:
         - token
       type: object
+    ClusterResponse:
+      additionalProperties: false
+      properties:
+        accessLevel:
+          description: EKS 에 붙은 권한 레벨. kubeconfig 클러스터는 null
+          enum:
+            - full
+            - limited
+          type:
+            - string
+            - "null"
+        accessLevelFailedAt:
+          description: 스택의 레벨로 바꿔 붙이지 못한 때. 문제가 없으면 null
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        apiServer:
+          type: string
+        context:
+          type: string
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        fingerprint:
+          type: string
+        hasGpu:
+          description: null 은 아직 모른다 (노드 읽기 권한이 없으면 계속 null)
+          type:
+            - boolean
+            - "null"
+        id:
+          type: string
+        insecure:
+          type: boolean
+        lastCheckedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        provider:
+          enum:
+            - GENERIC
+            - EKS
+            - OKE
+          type: string
+        registeredBy:
+          type: string
+        status:
+          enum:
+            - connected
+            - disconnected
+            - auth_expired
+          type: string
+        teamId:
+          type: string
+        updatedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+      required:
+        - id
+        - teamId
+        - registeredBy
+        - name
+        - provider
+        - apiServer
+        - context
+        - namespace
+        - fingerprint
+        - status
+        - insecure
+        - lastCheckedAt
+        - hasGpu
+        - accessLevel
+        - accessLevelFailedAt
+        - createdAt
+        - updatedAt
+      type: object
+    ConversationCountBody:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+      required:
+        - count
+      type: object
     Error:
       additionalProperties: false
       properties:
@@ -409,6 +503,22 @@ components:
         - accessToken
         - refreshToken
       type: object
+    UpdateInputBody:
+      additionalProperties: true
+      properties:
+        context:
+          type: string
+        kubeconfig:
+          description: 아직 옮기지 않았다 (501)
+          type: string
+        name:
+          maxLength: 100
+          pattern: (?s).*\S.*
+          type: string
+        namespace:
+          maxLength: 63
+          type: string
+      type: object
     UpdateRoleInputBody:
       additionalProperties: true
       properties:
@@ -612,6 +722,165 @@ paths:
       summary: 토큰 재발급. 본문의 refreshToken, 없으면 리프레시 쿠키를 쓴다
       tags:
         - auth
+  /clusters:
+    get:
+      operationId: get-clusters
+      parameters:
+        - description: 주면 그 팀 것만. 없으면 내가 멤버인 모든 팀의 클러스터
+          explode: false
+          in: query
+          name: teamId
+          schema:
+            description: 주면 그 팀 것만. 없으면 내가 멤버인 모든 팀의 클러스터
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/ClusterResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 클러스터 목록
+      tags:
+        - cluster
+  /clusters/{clusterId}:
+    delete:
+      operationId: delete-cluster
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: 이 클러스터를 쓰는 대화도 함께 지운다
+          explode: false
+          in: query
+          name: deleteConversations
+          schema:
+            default: false
+            description: 이 클러스터를 쓰는 대화도 함께 지운다
+            type: boolean
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 클러스터 삭제 (관리자)
+      tags:
+        - cluster
+    get:
+      operationId: get-cluster
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 클러스터 하나. 남의 팀 것은 404
+      tags:
+        - cluster
+    patch:
+      operationId: update-cluster
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 이름·namespace 바꾸기 (관리자)
+      tags:
+        - cluster
+  /clusters/{clusterId}/conversations/count:
+    get:
+      operationId: get-cluster-conversation-count
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationCountBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 이 클러스터를 쓰는 대화 수 (관리자)
+      tags:
+        - cluster
   /inbox:
     get:
       operationId: get-inbox

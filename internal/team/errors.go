@@ -11,6 +11,7 @@ var (
 	ErrTeamNotFound          = apperr.New(http.StatusNotFound, "TEAM_NOT_FOUND", "존재하지 않는 팀입니다.")
 	ErrNotTeamMember         = apperr.New(http.StatusForbidden, "NOT_TEAM_MEMBER", "해당 팀의 구성원이 아닙니다.")
 	ErrInsufficientTeamRole  = apperr.New(http.StatusForbidden, "INSUFFICIENT_TEAM_ROLE", "팀 역할 권한이 부족합니다.")
+	ErrNotTeamAdmin          = apperr.New(http.StatusForbidden, "NOT_TEAM_ADMIN", "팀 관리자만 할 수 있습니다.")
 	ErrAdminRequired         = apperr.New(http.StatusConflict, "ADMIN_REQUIRED", "팀에는 관리자가 최소 1명 있어야 합니다.")
 	ErrCannotRemoveSelf      = apperr.New(http.StatusBadRequest, "CANNOT_REMOVE_SELF", "자기 자신은 추방할 수 없습니다. 팀 나가기를 이용하세요.")
 	ErrInvitationNotFound    = apperr.New(http.StatusNotFound, "INVITATION_NOT_FOUND", "존재하지 않는 초대입니다.")
