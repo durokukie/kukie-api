@@ -209,6 +209,24 @@ type TblNotification struct {
 	Subject   *string
 }
 
+type TblOciConnection struct {
+	ID            uuid.UUID
+	TeamID        uuid.UUID
+	CreatedBy     uuid.UUID
+	TenancyID     string
+	HomeRegion    string
+	Regions       string
+	DomainUrl     string
+	CompartmentID string
+	ServiceUserID string
+	ClientID      string
+	ClientSecret  string
+	TrustID       string
+	ConnectedAt   time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type TblReport struct {
 	ID             uuid.UUID
 	Kind           string

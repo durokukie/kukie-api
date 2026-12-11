@@ -10,7 +10,7 @@ Kukie API 서버([durokukie/kukie-server](https://github.com/durokukie/kukie-ser
 1. **같은 HTTP API.** 기준은 [kukie-electron `docs/api-spec.md`](https://github.com/durokukie/kukie-electron/blob/develop/docs/api-spec.md)다.
    주소, JSON 모양(서버는 camelCase), 오류 `{"code","message"}`, 쿠키 이름(`__Host-` 접두사 쿠키 등)을 그대로 맞춘다.
    화면은 Caddy 를 거쳐 부르고 Caddy 가 `/api` 를 떼므로, 이 서버는 `/teams` 처럼 앞에 `/api` 가 없는 경로를 받는다.
-2. **같은 Postgres 스키마.** kukie-server 의 Flyway V1~V39 를 그대로 옮겨 왔다. 같은 DB 에 붙어도 된다.
+2. **같은 Postgres 스키마.** kukie-server 의 Flyway 마이그레이션(지금 V1~V40)을 그대로 옮겨 왔다. 같은 DB 에 붙어도 된다.
    넘겨받는 방법은 [docs/db-migrations.md](docs/db-migrations.md).
 
 환경변수 이름도 Kotlin 서버와 같다(`SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST`, `SERVER_PORT` …). 로그인은 `JWT_SECRET`(32바이트 이상, Kotlin 과 같은 값이면 서로의 토큰을 읽는다), `AUTH_COOKIE_SECURE`, `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` 을 쓴다. 같은 시크릿을 붙여도 뜬다.
@@ -47,7 +47,7 @@ internal/httpapi  Echo + Huma 조립: 미들웨어, 오류 모양, /actuator/hea
 internal/migrate  goose + Flyway 넘겨받기
 internal/platform Postgres·Redis 연결
 internal/store    sqlc 가 만든 코드 (손으로 고치지 않음)
-db/migrations     스키마 (Flyway V1~V39 사본 + 앞으로의 goose 파일)
+db/migrations     스키마 (Flyway V1~V40 사본 + 앞으로의 goose 파일)
 db/queries        sqlc 가 읽는 SQL
 ```
 
@@ -62,7 +62,7 @@ db/queries        sqlc 가 읽는 SQL
 ```bash
 cp .env.example .env   # 로그를 읽기 쉬운 text 로
 make up                # Postgres 18 · Redis 8 (kukie-server 컴포즈와 같은 계정·포트)
-make migrate           # 빈 DB 에 스키마 39 개를 올린다
+make migrate           # 빈 DB 에 스키마를 올린다
 make run               # http://localhost:8080
 curl localhost:8080/actuator/health   # {"status":"UP","groups":["liveness","readiness"]}
 open http://localhost:8080/docs     # API 설명서 화면 (.env 의 API_DOCS_ENABLED=true)

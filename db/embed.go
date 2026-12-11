@@ -3,7 +3,7 @@ package db
 
 import "embed"
 
-// Migrations 는 goose 마이그레이션이다. 00001~00039 는 Flyway V1~V39 를 그대로 옮긴 것이다.
+// Migrations 는 goose 마이그레이션이다. 00001~00040 은 Flyway V1~V40 을 그대로 옮긴 것이다.
 //
 //go:embed migrations/*.sql
 var Migrations embed.FS
