@@ -1,11 +1,15 @@
 package app
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/durokukie/kukie-api/internal/cluster"
 )
 
 // cluster 는 등록 API(5단계) 대신 DB 에 클러스터를 바로 넣는다.
@@ -101,7 +105,7 @@ func TestClusterFlow(t *testing.T) {
 		`{"namespace":"  "}`:  "NOTHING_TO_UPDATE",
 		`{"name":"   "}`:      "BAD_REQUEST",
 		`{"name":"prod-eks"}`: "CLUSTER_NAME_TAKEN",
-		`{"kubeconfig":"x"}`:  "NOT_IMPLEMENTED",
+		`{"kubeconfig":"x"}`:  "KUBECONFIG_REJECTED",
 	} {
 		_, cd = a.errCode("PATCH", "/clusters/"+gen, body, admin)
 		assert.Equal(t, want, cd, body)
@@ -134,4 +138,87 @@ func TestClusterFlow(t *testing.T) {
 	// 6. EKS 삭제 (고객 EKS 정리는 5단계)
 	assert.Equal(t, 204, a.do("DELETE", "/clusters/"+eks, "", admin...).Code)
 	assert.Empty(t, decode[[]map[string]any](t, a.do("GET", "/clusters", "", admin...)))
+}
+
+const testKubeconfig = `
+clusters:
+- name: c
+  cluster: {server: "https://k8s.example.com:6443", certificate-authority-data: Q0E=}
+contexts:
+- name: prod
+  context: {cluster: c, user: u, namespace: team-a}
+users:
+- name: u
+  user: {token: secret-token}
+`
+
+// 5단계 첫 부분: kubeconfig 로 등록하고, 자격 정보는 암호화해서 저장하고, kubeconfig 로 바꾼다.
+func TestRegisterCluster(t *testing.T) {
+	a := newTestApp(t, map[string]string{"CLUSTER_ALLOW_LOCAL": "true"})
+	_, admin := a.user(t, "관리자", "admin@example.com")
+	_, bob := a.user(t, "Bob", "bob@example.com")
+	teamID := decode[teamBody](t, a.do("POST", "/teams", `{"name":"Kukie"}`, admin...)).ID
+
+	body := func(name, kubeconfig string) string {
+		b, _ := json.Marshal(map[string]string{"teamId": teamID, "name": name, "kubeconfig": kubeconfig})
+		return string(b)
+	}
+
+	rec := a.do("POST", "/clusters", body("  prod  ", testKubeconfig), admin...)
+	require.Equal(t, 201, rec.Code, rec.Body.String())
+	c := decode[map[string]any](t, rec)
+	assert.Equal(t, "prod", c["name"])
+	assert.Equal(t, "GENERIC", c["provider"])
+	assert.Equal(t, "https://k8s.example.com:6443", c["apiServer"])
+	assert.Equal(t, "prod", c["context"])
+	assert.Equal(t, "team-a", c["namespace"])
+	assert.Equal(t, "disconnected", c["status"])
+	assert.Len(t, c["fingerprint"], 64)
+
+	// 저장된 자격 정보는 평문이 아니고, 같은 키로 풀면 토큰이 나온다
+	var stored string
+	require.NoError(t, a.pool.QueryRow(t.Context(), `select credential from tbl_cluster where id = $1`, c["id"]).Scan(&stored))
+	assert.NotContains(t, stored, "secret-token")
+	cipher, err := cluster.NewCipher(testCredentialKey)
+	require.NoError(t, err)
+	plain, err := cipher.Decrypt(stored)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"token": "secret-token"}, plain)
+
+	// 같은 주소·namespace 다시, 같은 이름, 멤버 아님, kubeconfig 거절
+	st, cd := a.errCode("POST", "/clusters", body("other", testKubeconfig), admin)
+	assert.Equal(t, []any{409, "CLUSTER_ALREADY_REGISTERED"}, []any{st, cd})
+	st, cd = a.errCode("POST", "/clusters", body("x", strings.Replace(testKubeconfig, "token: secret-token", "exec: {command: aws}", 1)), admin)
+	assert.Equal(t, []any{400, "KUBECONFIG_REJECTED"}, []any{st, cd})
+	st, cd = a.errCode("POST", "/clusters", body("x", testKubeconfig), bob)
+	assert.Equal(t, []any{403, "NOT_TEAM_MEMBER"}, []any{st, cd})
+	st, cd = a.errCode("POST", "/clusters", body("   ", testKubeconfig), admin)
+	assert.Equal(t, []any{400, "BAD_REQUEST"}, []any{st, cd})
+
+	// namespace 를 따로 주면 그 값, 다른 namespace 라 같은 주소도 된다
+	b, _ := json.Marshal(map[string]string{"teamId": teamID, "name": "prod-b", "kubeconfig": testKubeconfig, "namespace": " team-b "})
+	rec = a.do("POST", "/clusters", string(b), admin...)
+	require.Equal(t, 201, rec.Code, rec.Body.String())
+	assert.Equal(t, "team-b", decode[map[string]any](t, rec)["namespace"])
+	st, cd = a.errCode("POST", "/clusters", body("prod", strings.Replace(testKubeconfig, "team-a", "team-c", 1)), admin)
+	assert.Equal(t, []any{409, "CLUSTER_NAME_TAKEN"}, []any{st, cd})
+
+	// kubeconfig 바꾸기: 주소·자격 정보가 바뀌고 상태는 disconnected, context 이름과 namespace 는 그대로
+	_, err = a.pool.Exec(t.Context(), `update tbl_cluster set status = 'connected', has_gpu = true where id = $1`, c["id"])
+	require.NoError(t, err)
+	newKubeconfig := strings.NewReplacer("k8s.example.com:6443", "k8s2.example.com", "secret-token", "new-token", "name: prod", "name: other").Replace(testKubeconfig)
+	pb, _ := json.Marshal(map[string]string{"kubeconfig": newKubeconfig})
+	rec = a.do("PATCH", "/clusters/"+c["id"].(string), string(pb), admin...)
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	u := decode[map[string]any](t, rec)
+	assert.Equal(t, "https://k8s2.example.com", u["apiServer"])
+	assert.Equal(t, "disconnected", u["status"])
+	assert.Nil(t, u["hasGpu"])
+	assert.Equal(t, "prod", u["context"], "context 이름은 대화마다 복사해 두므로 그대로 둔다")
+	assert.Equal(t, "team-a", u["namespace"])
+	assert.NotEqual(t, c["fingerprint"], u["fingerprint"])
+	require.NoError(t, a.pool.QueryRow(t.Context(), `select credential from tbl_cluster where id = $1`, c["id"]).Scan(&stored))
+	plain, err = cipher.Decrypt(stored)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"token": "new-token"}, plain)
 }

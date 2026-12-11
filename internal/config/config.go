@@ -34,6 +34,7 @@ type Config struct {
 	Redis    Redis
 	Auth     Auth
 	Features Features
+	Cluster  Cluster
 }
 
 // Database 는 Postgres 접속 정보다.
@@ -73,6 +74,15 @@ func (a Auth) Validate() error {
 		return errors.New("JWT_SECRET 은 32바이트 이상이어야 합니다 (Kotlin 과 같은 값)")
 	}
 	return nil
+}
+
+// Cluster 는 클러스터 연결 설정이다 (Kotlin cluster.*).
+type Cluster struct {
+	// CredentialKey 는 kubeconfig 자격 정보를 DB 에 암호화할 AES-256 키다 (KUKIE_CREDENTIAL_KEY, base64 32바이트).
+	// Kotlin 과 같은 값이어야 서로가 저장한 자격 정보를 푼다.
+	CredentialKey string
+	// AllowLocal 이 true 면 사설·로컬 주소 클러스터도 받는다 (CLUSTER_ALLOW_LOCAL). Kotlin 은 dev·local 프로필에서 켠다.
+	AllowLocal bool
 }
 
 // Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
@@ -170,6 +180,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 	if cfg.Auth.CookieSecure, err = strconv.ParseBool(env("AUTH_COOKIE_SECURE", "true")); err != nil {
 		errs = append(errs, fmt.Errorf("AUTH_COOKIE_SECURE: %w", err))
+	}
+
+	cfg.Cluster.CredentialKey = getenv("KUKIE_CREDENTIAL_KEY")
+	if cfg.Cluster.AllowLocal, err = strconv.ParseBool(env("CLUSTER_ALLOW_LOCAL", "false")); err != nil {
+		errs = append(errs, fmt.Errorf("CLUSTER_ALLOW_LOCAL: %w", err))
 	}
 
 	cfg.Features = Features{

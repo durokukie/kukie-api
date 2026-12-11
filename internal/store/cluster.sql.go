@@ -23,6 +23,68 @@ func (q *Queries) CountChatSessionsByCluster(ctx context.Context, clusterID uuid
 	return count, err
 }
 
+const createCluster = `-- name: CreateCluster :one
+insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+                         context_name, default_namespace, fingerprint, status, created_at, updated_at)
+values ($1, $2, $3, $4, 'GENERIC', $5, $6, $7, $8, $9, $10, $11, 'disconnected', $12, $12)
+returning id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at
+`
+
+type CreateClusterParams struct {
+	ID               uuid.UUID
+	TeamID           uuid.UUID
+	RegisteredBy     uuid.UUID
+	Name             string
+	ApiServer        string
+	CaData           *string
+	Insecure         bool
+	Credential       string
+	ContextName      string
+	DefaultNamespace string
+	Fingerprint      string
+	CreatedAt        time.Time
+}
+
+func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, createCluster,
+		arg.ID,
+		arg.TeamID,
+		arg.RegisteredBy,
+		arg.Name,
+		arg.ApiServer,
+		arg.CaData,
+		arg.Insecure,
+		arg.Credential,
+		arg.ContextName,
+		arg.DefaultNamespace,
+		arg.Fingerprint,
+		arg.CreatedAt,
+	)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
+}
+
 const deleteActionPlansByCluster = `-- name: DeleteActionPlansByCluster :exec
 delete from tbl_action_plan where run_id in (
     select r.id from tbl_chat_run r where r.session_id in (select s.id from tbl_chat_session s where s.cluster_id = $1))
@@ -269,6 +331,64 @@ func (q *Queries) LockClusterID(ctx context.Context, id uuid.UUID) (uuid.UUID, e
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const replaceClusterConnection = `-- name: ReplaceClusterConnection :one
+update tbl_cluster
+set name = $2, default_namespace = $3, api_server = $4, ca_data = $5, insecure = $6, credential = $7,
+    fingerprint = $8, status = 'disconnected', has_gpu = null, updated_at = $9
+where id = $1
+returning id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at
+`
+
+type ReplaceClusterConnectionParams struct {
+	ID               uuid.UUID
+	Name             string
+	DefaultNamespace string
+	ApiServer        string
+	CaData           *string
+	Insecure         bool
+	Credential       string
+	Fingerprint      string
+	UpdatedAt        time.Time
+}
+
+// kubeconfig 를 바꾸면 접속 대상이 바뀌므로 상태를 disconnected 로, GPU 여부를 모름(null)으로 되돌린다.
+func (q *Queries) ReplaceClusterConnection(ctx context.Context, arg ReplaceClusterConnectionParams) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, replaceClusterConnection,
+		arg.ID,
+		arg.Name,
+		arg.DefaultNamespace,
+		arg.ApiServer,
+		arg.CaData,
+		arg.Insecure,
+		arg.Credential,
+		arg.Fingerprint,
+		arg.UpdatedAt,
+	)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
 }
 
 const updateClusterNameAndNamespace = `-- name: UpdateClusterNameAndNamespace :one

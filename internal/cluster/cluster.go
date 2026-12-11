@@ -1,7 +1,7 @@
 // Package cluster 는 팀이 등록한 쿠버네티스 클러스터다.
 //
-// 4단계에서는 읽기·이름과 namespace 바꾸기·삭제만 옮겼다 (Kotlin ClusterController 의 일부).
-// kubeconfig 등록·바꾸기, EKS·OKE 연결, setup 은 5단계에서 옮긴다.
+// 옮긴 것: 읽기, kubeconfig 등록·바꾸기, 이름·namespace 바꾸기, 삭제 (Kotlin ClusterController).
+// 아직: EKS·OKE 연결, setup, EKS access entry 정리.
 package cluster
 
 import (
@@ -33,8 +33,6 @@ var (
 	ErrHasActiveRun             = apperr.New(http.StatusConflict, "CLUSTER_HAS_ACTIVE_RUN", "이 클러스터의 대화에 아직 끝나지 않은 요청이 있어 삭제할 수 없습니다. 요청이 끝난 뒤 다시 시도해 주세요.")
 	ErrProviderMismatch         = apperr.New(http.StatusBadRequest, "CLUSTER_PROVIDER_MISMATCH", "EKS 클러스터는 kubeconfig 나 namespace 를 바꿀 수 없습니다. 다시 등록해 주세요.")
 	ErrOkeKubeconfigUnchangable = apperr.New(http.StatusBadRequest, "CLUSTER_PROVIDER_MISMATCH", "Oracle 계정으로 연결한 OKE 클러스터는 kubeconfig 를 바꿀 수 없습니다. 다시 등록해 주세요.")
-	// kubeconfig 바꾸기는 5단계에서 옮긴다. Kotlin 에는 없는 코드라 화면은 일반 오류로 보여 준다.
-	ErrKubeconfigNotPorted = apperr.New(http.StatusNotImplemented, "NOT_IMPLEMENTED", "kubeconfig 바꾸기는 아직 이 서버로 옮기지 않았습니다.")
 )
 
 // 유니크 제약 이름 (Flyway V7·V35)
@@ -74,16 +72,65 @@ func response(c store.TblCluster) ClusterResponse {
 	}
 }
 
-// Service 는 클러스터 읽기·바꾸기·삭제다.
+// Service 는 클러스터 등록·읽기·바꾸기·삭제다.
 type Service struct {
 	db     *pgxpool.Pool
 	logger *slog.Logger
+	cipher *Cipher
+	addrs  *AddressChecker
 	now    func() time.Time
 }
 
 // NewService 를 만든다.
-func NewService(db *pgxpool.Pool, logger *slog.Logger) *Service {
-	return &Service{db: db, logger: logger, now: func() time.Time { return time.Now().UTC() }}
+func NewService(db *pgxpool.Pool, logger *slog.Logger, cipher *Cipher, addrs *AddressChecker) *Service {
+	return &Service{db: db, logger: logger, cipher: cipher, addrs: addrs, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// RegisterInput 은 등록 요청이다 (Kotlin RegisterClusterCommand). 문자열은 handler 가 이미 다듬었다.
+type RegisterInput struct {
+	UserID, TeamID     uuid.UUID
+	Name, Kubeconfig   string
+	Context, Namespace string // 비면 kubeconfig 의 값
+}
+
+// Register 는 kubeconfig 로 클러스터를 등록한다. 팀 관리자만.
+// kubeconfig 검사가 DNS 를 기다리는 동안 DB 연결을 쥐지 않게 트랜잭션을 걸지 않는다 (Kotlin 과 같다).
+func (s *Service) Register(ctx context.Context, in RegisterInput) (ClusterResponse, error) {
+	q := store.New(s.db)
+	if err := team.RequireAdmin(ctx, q, in.TeamID, in.UserID); err != nil {
+		return ClusterResponse{}, err
+	}
+	k, err := ParseKubeconfig(ctx, in.Kubeconfig, in.Context, s.addrs)
+	if err != nil {
+		return ClusterResponse{}, err
+	}
+	namespace := in.Namespace
+	if namespace == "" {
+		namespace = k.Namespace
+	}
+	taken, err := q.ExistsOtherClusterTarget(ctx, store.ExistsOtherClusterTargetParams{
+		TeamID: in.TeamID, ApiServer: k.APIServer, DefaultNamespace: namespace, ID: uuid.Nil,
+	})
+	if err != nil {
+		return ClusterResponse{}, err
+	}
+	if taken {
+		return ClusterResponse{}, ErrAlreadyRegistered
+	}
+	sealed, err := s.cipher.Encrypt(k.Credential)
+	if err != nil {
+		return ClusterResponse{}, err
+	}
+	c, err := q.CreateCluster(ctx, store.CreateClusterParams{
+		ID: uuid.Must(uuid.NewV7()), TeamID: in.TeamID, RegisteredBy: in.UserID, Name: in.Name,
+		ApiServer: k.APIServer, CaData: k.CAData, Insecure: k.Insecure, Credential: sealed,
+		ContextName: k.ContextName, DefaultNamespace: namespace, Fingerprint: Fingerprint(k.APIServer, k.CAData),
+		CreatedAt: s.now(),
+	})
+	if err != nil {
+		return ClusterResponse{}, uniqueToDomain(err)
+	}
+	return response(c), nil
 }
 
 // readable 은 그 클러스터를 볼 수 있는지 본다 (Kotlin ClusterPermission.requireReadable).
@@ -154,40 +201,62 @@ func (s *Service) ConversationCount(ctx context.Context, clusterID, userID uuid.
 	return q.CountChatSessionsByCluster(ctx, c.ID)
 }
 
-// Update 는 이름·기본 namespace 를 바꾼다. 둘 다 nil 이면 400 NOTHING_TO_UPDATE.
-// kubeconfig 를 바꾸는 요청은 5단계에서 옮긴다.
-func (s *Service) Update(ctx context.Context, clusterID, userID uuid.UUID, name, namespace *string, kubeconfig bool) (ClusterResponse, error) {
+// Update 는 이름·기본 namespace·kubeconfig(접속 대상과 자격 정보)를 바꾼다. 셋 다 없으면 400 NOTHING_TO_UPDATE.
+// kubeconfig 를 바꾸면 상태는 disconnected, GPU 여부는 모름으로 돌아간다. context 이름은 대화마다 복사해 두므로 그대로 둔다.
+func (s *Service) Update(ctx context.Context, clusterID, userID uuid.UUID, name, namespace, kubeconfigText *string, kubeContext string) (ClusterResponse, error) {
+	kubeconfig := kubeconfigText != nil
+	// 권한·종류 검사를 먼저 하고, kubeconfig 검사(DNS)는 트랜잭션 밖에서 한다.
+	// 그사이 바뀐 값을 덮지 않게 트랜잭션에서 다시 읽어 고친다 (Kotlin 과 같다).
+	current, err := writable(ctx, store.New(s.db), clusterID, userID)
+	if err != nil {
+		return ClusterResponse{}, err
+	}
+	if name == nil && namespace == nil && !kubeconfig {
+		return ClusterResponse{}, ErrNothingToUpdate
+	}
+	if current.Provider == "EKS" && (kubeconfig || namespace != nil) {
+		return ClusterResponse{}, ErrProviderMismatch
+	}
+	if current.Provider == "OKE" && kubeconfig {
+		return ClusterResponse{}, ErrOkeKubeconfigUnchangable
+	}
+	var parsed *Kubeconfig
+	if kubeconfig {
+		k, err := ParseKubeconfig(ctx, *kubeconfigText, kubeContext, s.addrs)
+		if err != nil {
+			return ClusterResponse{}, err
+		}
+		parsed = &k
+	}
+
 	var out ClusterResponse
-	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err = pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		c, err := writable(ctx, q, clusterID, userID)
 		if err != nil {
 			return err
 		}
-		if name == nil && namespace == nil && !kubeconfig {
-			return ErrNothingToUpdate
-		}
-		// EKS 접근 정책은 등록한 namespace 에만 붙어 있어 연결 정보와 namespace 를 바꾸면 접속이 끊긴다
+		// EKS 접근 정책은 등록한 namespace 에만 붙어 있어 연결 정보와 namespace 를 바꾸면 접속이 끊긴다.
+		// OKE 는 Oracle 계정 연결로 토큰을 만들므로 kubeconfig 로 바꾸면 연결이 끊긴다. (위에서 이미 봤지만 그사이 바뀌었을 수 있다)
 		if c.Provider == "EKS" && (kubeconfig || namespace != nil) {
 			return ErrProviderMismatch
 		}
-		// OKE 는 Oracle 계정 연결로 토큰을 만들므로 kubeconfig 로 바꾸면 연결이 끊긴다
 		if c.Provider == "OKE" && kubeconfig {
 			return ErrOkeKubeconfigUnchangable
 		}
-		if kubeconfig {
-			return ErrKubeconfigNotPorted
-		}
 
-		newName, newNS := c.Name, c.DefaultNamespace
+		newName, newNS, apiServer := c.Name, c.DefaultNamespace, c.ApiServer
 		if name != nil {
 			newName = *name
 		}
 		if namespace != nil {
 			newNS = *namespace
 		}
+		if parsed != nil {
+			apiServer = parsed.APIServer
+		}
 		taken, err := q.ExistsOtherClusterTarget(ctx, store.ExistsOtherClusterTargetParams{
-			TeamID: c.TeamID, ApiServer: c.ApiServer, DefaultNamespace: newNS, ID: c.ID,
+			TeamID: c.TeamID, ApiServer: apiServer, DefaultNamespace: newNS, ID: c.ID,
 		})
 		if err != nil {
 			return err
@@ -195,9 +264,22 @@ func (s *Service) Update(ctx context.Context, clusterID, userID uuid.UUID, name,
 		if taken {
 			return ErrAlreadyRegistered
 		}
-		updated, err := q.UpdateClusterNameAndNamespace(ctx, store.UpdateClusterNameAndNamespaceParams{
-			ID: c.ID, Name: newName, DefaultNamespace: newNS, UpdatedAt: s.now(),
-		})
+		var updated store.TblCluster
+		if parsed == nil {
+			updated, err = q.UpdateClusterNameAndNamespace(ctx, store.UpdateClusterNameAndNamespaceParams{
+				ID: c.ID, Name: newName, DefaultNamespace: newNS, UpdatedAt: s.now(),
+			})
+		} else {
+			var sealed string
+			if sealed, err = s.cipher.Encrypt(parsed.Credential); err != nil {
+				return err
+			}
+			updated, err = q.ReplaceClusterConnection(ctx, store.ReplaceClusterConnectionParams{
+				ID: c.ID, Name: newName, DefaultNamespace: newNS, ApiServer: parsed.APIServer, CaData: parsed.CAData,
+				Insecure: parsed.Insecure, Credential: sealed, Fingerprint: Fingerprint(parsed.APIServer, parsed.CAData),
+				UpdatedAt: s.now(),
+			})
+		}
 		if err != nil {
 			return uniqueToDomain(err)
 		}

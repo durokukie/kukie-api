@@ -38,9 +38,25 @@ type updateInput struct {
 		_          struct{} `json:"-" additionalProperties:"true"`
 		Name       *string  `json:"name,omitempty" maxLength:"100" pattern:"(?s).*\\S.*"`
 		Namespace  *string  `json:"namespace,omitempty" maxLength:"63"`
-		Kubeconfig *string  `json:"kubeconfig,omitempty" doc:"아직 옮기지 않았다 (501)"`
-		Context    *string  `json:"context,omitempty"`
+		Kubeconfig *string  `json:"kubeconfig,omitempty" doc:"접속 대상·자격 정보를 바꾼다. EKS·OKE 는 안 된다"`
+		Context    *string  `json:"context,omitempty" doc:"kubeconfig 에서 고를 context. 없으면 current-context"`
 	}
+}
+
+type registerInput struct {
+	Body struct {
+		_          struct{} `json:"-" additionalProperties:"true"`
+		Kubeconfig string   `json:"kubeconfig" minLength:"1" doc:"토큰 또는 client certificate 가 안에 적힌 kubeconfig (exec·파일 경로는 안 됨)"`
+		Name       string   `json:"name" minLength:"1" maxLength:"100"`
+		Context    *string  `json:"context,omitempty"`
+		Namespace  *string  `json:"namespace,omitempty" maxLength:"63"`
+		TeamID     string   `json:"teamId" format:"uuid"`
+	}
+}
+
+type clusterCreatedOutput struct {
+	Status int
+	Body   ClusterResponse
 }
 
 type deleteInput struct {
@@ -57,13 +73,14 @@ type ConversationCountBody struct {
 }
 type countOutput struct{ Body ConversationCountBody }
 
-// Register 는 작업 다섯 개를 올린다.
+// Register 는 작업 여섯 개를 올린다.
 func (h *Handler) Register(api huma.API) {
 	mw := huma.Middlewares{h.authn.Required(api)}
 	op := func(id, method, path, summary string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: []string{"cluster"},
 			Security: httpapi.Authenticated, Middlewares: mw, DefaultStatus: status}
 	}
+	huma.Register(api, op("register-cluster", http.MethodPost, "/clusters", "kubeconfig 로 클러스터 등록 (팀 관리자)", 0), h.register)
 	huma.Register(api, op("get-clusters", http.MethodGet, "/clusters", "클러스터 목록", 0), h.list)
 	huma.Register(api, op("get-cluster", http.MethodGet, "/clusters/{clusterId}", "클러스터 하나. 남의 팀 것은 404", 0), h.get)
 	huma.Register(api, op("get-cluster-conversation-count", http.MethodGet, "/clusters/{clusterId}/conversations/count", "이 클러스터를 쓰는 대화 수 (관리자)", 0), h.count)
@@ -145,7 +162,11 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*clusterOutput, 
 		t := trim(*name)
 		name = &t
 	}
-	c, err := h.svc.Update(ctx, id, userID, name, trimToNil(in.Body.Namespace), in.Body.Kubeconfig != nil)
+	kubeContext := ""
+	if c := trimToNil(in.Body.Context); c != nil {
+		kubeContext = *c
+	}
+	c, err := h.svc.Update(ctx, id, userID, name, trimToNil(in.Body.Namespace), in.Body.Kubeconfig, kubeContext)
 	return &clusterOutput{Body: c}, err
 }
 
@@ -159,4 +180,31 @@ func (h *Handler) delete(ctx context.Context, in *deleteInput) (*struct{}, error
 		return nil, err
 	}
 	return nil, h.svc.Delete(ctx, id, userID, in.DeleteConversations)
+}
+
+func (h *Handler) register(ctx context.Context, in *registerInput) (*clusterCreatedOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	teamID, err := parse(in.Body.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	// Kotlin @NotBlank: 공백만 있는 값은 거절. 이름은 trim, context·namespace 는 trim 뒤 비면 없음
+	if trim(in.Body.Kubeconfig) == "" || trim(in.Body.Name) == "" {
+		return nil, apperr.BadRequest
+	}
+	reg := RegisterInput{UserID: userID, TeamID: teamID, Name: trim(in.Body.Name), Kubeconfig: in.Body.Kubeconfig}
+	if c := trimToNil(in.Body.Context); c != nil {
+		reg.Context = *c
+	}
+	if n := trimToNil(in.Body.Namespace); n != nil {
+		reg.Namespace = *n
+	}
+	c, err := h.svc.Register(ctx, reg)
+	if err != nil {
+		return nil, err
+	}
+	return &clusterCreatedOutput{Status: http.StatusCreated, Body: c}, nil
 }
