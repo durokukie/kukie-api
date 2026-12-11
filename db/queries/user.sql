@@ -25,3 +25,6 @@ update tbl_user
 set avatar_url = $2, github_id = $3, github_login = $4, updated_at = $5
 where id = $1
 returning *;
+
+-- name: GetUsersByIDs :many
+select * from tbl_user where id = any(sqlc.arg(ids)::uuid[]);

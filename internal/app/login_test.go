@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,9 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/durokukie/kukie-api/internal/config"
-	"github.com/durokukie/kukie-api/internal/testsupport"
 )
 
 // fakeGitHub 는 GitHub OAuth·API 를 흉내 낸다. code 가 "good" 일 때만 토큰을 준다.
@@ -83,20 +79,10 @@ type tokens struct {
 
 // 2단계의 끝난 기준을 서버 안에서 시험한다: GitHub 로그인 → 쿠키 → /users/me → 재발급 → 로그아웃.
 func TestGitHubLoginFlow(t *testing.T) {
-	pool := testsupport.Postgres(t)
-	rdb := testsupport.Redis(t)
+	a := newTestApp(t, nil)
 	gh := fakeGitHub(t)
-
-	cfg, err := config.LoadFrom(func(k string) string {
-		return map[string]string{
-			"JWT_SECRET": "kukie-test-secret-0123456789abcdef", "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "cs",
-		}[k]
-	})
-	require.NoError(t, err)
-	a := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, rdb)
-	a.GitHub.TokenURL = gh.URL + "/login/oauth/access_token"
-	a.GitHub.APIURL = gh.URL
-	c := client{t, a.Echo}
+	a.GitHub.TokenURL, a.GitHub.APIURL = gh.URL+"/login/oauth/access_token", gh.URL
+	c, pool, rdb := a.client, a.pool, a.rdb
 	sameOrigin := []string{"Sec-Fetch-Site", "same-origin"}
 
 	// 1. 첫 로그인 = 가입
@@ -199,20 +185,14 @@ func TestGitHubLoginFlow(t *testing.T) {
 
 // 그 GitHub 계정이 이미 다른 회원에게 연결돼 있으면, 가입은 시키되 연결은 하지 않는다 (Kotlin linkGitHubIfFree).
 func TestGitHubAccountAlreadyLinkedElsewhere(t *testing.T) {
-	pool := testsupport.Postgres(t)
-	rdb := testsupport.Redis(t)
+	a := newTestApp(t, map[string]string{"AUTH_COOKIE_SECURE": "false"})
 	gh := fakeGitHub(t)
-	_, err := pool.Exec(t.Context(), `insert into tbl_user (id, name, email, github_id, github_login, created_at, updated_at)
+	_, err := a.pool.Exec(t.Context(), `insert into tbl_user (id, name, email, github_id, github_login, created_at, updated_at)
 		values (gen_random_uuid(), 'someone', 'someone@example.com', 42, 'octo', now(), now())`)
 	require.NoError(t, err)
 
-	cfg, err := config.LoadFrom(func(k string) string {
-		return map[string]string{"JWT_SECRET": "kukie-test-secret-0123456789abcdef", "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "cs", "AUTH_COOKIE_SECURE": "false"}[k]
-	})
-	require.NoError(t, err)
-	a := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, rdb)
 	a.GitHub.TokenURL, a.GitHub.APIURL = gh.URL+"/login/oauth/access_token", gh.URL
-	c := client{t, a.Echo}
+	c := a.client
 
 	rec := c.do("POST", "/auth/oauth/github", `{"code":"good","redirectUri":"x"}`)
 	require.Equal(t, 200, rec.Code, rec.Body.String())

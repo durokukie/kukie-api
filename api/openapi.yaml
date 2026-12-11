@@ -1,5 +1,14 @@
 components:
   schemas:
+    AcceptLinkInputBody:
+      additionalProperties: true
+      properties:
+        token:
+          minLength: 1
+          type: string
+      required:
+        - token
+      type: object
     Error:
       additionalProperties: false
       properties:
@@ -39,6 +48,117 @@ components:
           type: string
       required:
         - status
+      type: object
+    InboxResponse:
+      additionalProperties: false
+      properties:
+        invitations:
+          items:
+            $ref: "#/components/schemas/InvitationResponse"
+          type:
+            - array
+            - "null"
+        notifications:
+          items:
+            $ref: "#/components/schemas/NotificationResponse"
+          type:
+            - array
+            - "null"
+      required:
+        - invitations
+        - notifications
+      type: object
+    InvitationResponse:
+      additionalProperties: false
+      properties:
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        expiresAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        invitedBy:
+          description: 초대한 사람 이름
+          type: string
+        team:
+          $ref: "#/components/schemas/InvitedTeamResponse"
+      required:
+        - id
+        - team
+        - invitedBy
+        - createdAt
+        - expiresAt
+      type: object
+    InviteInputBody:
+      additionalProperties: true
+      properties:
+        email:
+          format: email
+          maxLength: 255
+          type: string
+      required:
+        - email
+      type: object
+    InvitedTeamResponse:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+      type: object
+    InviterResponse:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - name
+      type: object
+    NotificationResponse:
+      additionalProperties: false
+      properties:
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        kind:
+          enum:
+            - TEAM_ROLE_CHANGED
+            - WEEKLY_REPORT_READY
+          type: string
+        payload:
+          additionalProperties:
+            type: string
+          type: object
+        readAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+      required:
+        - id
+        - kind
+        - payload
+        - createdAt
+        - readAt
       type: object
     OAuthLogInBody:
       additionalProperties: false
@@ -82,6 +202,202 @@ components:
       required:
         - refreshToken
       type: object
+    ReportSchedule:
+      additionalProperties: false
+      properties:
+        day:
+          enum:
+            - MONDAY
+            - TUESDAY
+            - WEDNESDAY
+            - THURSDAY
+            - FRIDAY
+            - SATURDAY
+            - SUNDAY
+          type: string
+        enabled:
+          type: boolean
+        nextAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        time:
+          description: HH:mm 또는 HH:mm:ss (Kotlin LocalTime)
+          examples:
+            - "09:00:00"
+          pattern: ^\d{2}:\d{2}(:\d{2})?$
+          type: string
+        timeZone:
+          type: string
+      required:
+        - enabled
+        - day
+        - time
+        - timeZone
+        - nextAt
+      type: object
+    ReportScheduleInputBody:
+      additionalProperties: true
+      properties:
+        day:
+          enum:
+            - MONDAY
+            - TUESDAY
+            - WEDNESDAY
+            - THURSDAY
+            - FRIDAY
+            - SATURDAY
+            - SUNDAY
+          type: string
+        enabled:
+          description: 끄면 자동으로 만들지 않는다. 요일·시각은 그대로 저장한다
+          type: boolean
+        time:
+          description: timeZone 의 시각(HH:mm). 초는 버린다
+          examples:
+            - "09:00:00"
+          pattern: ^\d{2}:\d{2}(:\d{2})?$
+          type: string
+        timeZone:
+          description: "IANA 시간대 이름 (예: Asia/Seoul)"
+          minLength: 1
+          type: string
+      required:
+        - enabled
+        - day
+        - time
+        - timeZone
+      type: object
+    SentTeamInvitationResponse:
+      additionalProperties: false
+      properties:
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        email:
+          type: string
+        expiresAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        invitedBy:
+          $ref: "#/components/schemas/InviterResponse"
+        respondedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        status:
+          enum:
+            - PENDING
+            - ACCEPTED
+            - DECLINED
+            - CANCELED
+            - EXPIRED
+          type: string
+      required:
+        - id
+        - email
+        - status
+        - invitedBy
+        - createdAt
+        - expiresAt
+        - respondedAt
+      type: object
+    TeamInvitationResponse:
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        expiresAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        status:
+          enum:
+            - PENDING
+            - ACCEPTED
+            - DECLINED
+            - CANCELED
+            - EXPIRED
+          type: string
+      required:
+        - id
+        - email
+        - status
+        - expiresAt
+      type: object
+    TeamMemberResponse:
+      additionalProperties: false
+      properties:
+        avatarUrl:
+          type:
+            - string
+            - "null"
+        email:
+          type: string
+        id:
+          type: string
+        joinedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        name:
+          type: string
+        role:
+          enum:
+            - MEMBER
+            - ADMIN
+          type: string
+      required:
+        - id
+        - name
+        - email
+        - avatarUrl
+        - role
+        - joinedAt
+      type: object
+    TeamNameBody:
+      additionalProperties: true
+      properties:
+        name:
+          maxLength: 50
+          minLength: 1
+          pattern: ^[^\x00-\x1F\x7F]*$
+          type: string
+      required:
+        - name
+      type: object
+    TeamResponse:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        reportSchedule:
+          $ref: "#/components/schemas/ReportSchedule"
+        role:
+          enum:
+            - MEMBER
+            - ADMIN
+          type: string
+      required:
+        - id
+        - name
+        - role
+        - reportSchedule
+      type: object
     TokenBody:
       additionalProperties: false
       properties:
@@ -92,6 +408,17 @@ components:
       required:
         - accessToken
         - refreshToken
+      type: object
+    UpdateRoleInputBody:
+      additionalProperties: true
+      properties:
+        role:
+          enum:
+            - MEMBER
+            - ADMIN
+          type: string
+      required:
+        - role
       type: object
     UserResponse:
       additionalProperties: false
@@ -285,6 +612,501 @@ paths:
       summary: 토큰 재발급. 본문의 refreshToken, 없으면 리프레시 쿠키를 쓴다
       tags:
         - auth
+  /inbox:
+    get:
+      operationId: get-inbox
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 주소로 온 유효한 대기 초대와, 읽은 것까지 포함한 내 알림 전부
+      tags:
+        - inbox
+  /inbox/notifications/{notificationId}/read:
+    post:
+      operationId: read-notification
+      parameters:
+        - in: path
+          name: notificationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 알림 읽음 표시. 다시 읽어도 처음 읽은 시각을 유지한다
+      tags:
+        - inbox
+  /teams:
+    get:
+      operationId: get-my-teams
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/TeamResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 팀 목록과 각 팀에서의 내 역할
+      tags:
+        - team
+    post:
+      operationId: create-team
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamNameBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 만들기. 만든 사람은 ADMIN
+      tags:
+        - team
+  /teams/invitations/accept:
+    post:
+      operationId: accept-team-invitation-link
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptLinkInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 메일 링크 토큰으로 수락. 이미 멤버면 팀을 그대로 준다
+      tags:
+        - team
+  /teams/invitations/{invitationId}/accept:
+    post:
+      operationId: accept-team-invitation
+      parameters:
+        - in: path
+          name: invitationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내게 온 초대 수락
+      tags:
+        - team
+  /teams/invitations/{invitationId}/decline:
+    post:
+      operationId: decline-team-invitation
+      parameters:
+        - in: path
+          name: invitationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내게 온 초대 거절
+      tags:
+        - team
+  /teams/{teamId}:
+    delete:
+      operationId: delete-team
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 삭제 (관리자). 클러스터·대화·보고서·연결도 함께 지운다
+      tags:
+        - team
+    patch:
+      operationId: update-team
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamNameBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 이름 바꾸기 (관리자)
+      tags:
+        - team
+  /teams/{teamId}/invitations:
+    get:
+      operationId: get-team-invitations
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/SentTeamInvitationResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀이 보낸 초대 전부, 최신순 (관리자)
+      tags:
+        - team
+    post:
+      operationId: invite-team-member
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamInvitationResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 이메일로 초대 (관리자)
+      tags:
+        - team
+  /teams/{teamId}/invitations/{invitationId}:
+    delete:
+      operationId: cancel-team-invitation
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: invitationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 초대 취소 (관리자)
+      tags:
+        - team
+  /teams/{teamId}/members:
+    get:
+      operationId: get-team-members
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/TeamMemberResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 멤버 목록 (멤버)
+      tags:
+        - team
+  /teams/{teamId}/members/me:
+    delete:
+      operationId: leave-team
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 나가기 (멤버). 마지막 관리자는 못 나간다
+      tags:
+        - team
+  /teams/{teamId}/members/{targetUserId}:
+    delete:
+      operationId: remove-team-member
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: targetUserId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 멤버 내보내기 (관리자)
+      tags:
+        - team
+    patch:
+      operationId: update-team-member-role
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: targetUserId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRoleInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 멤버 역할 바꾸기 (관리자). 바뀐 사람에게 알림
+      tags:
+        - team
+  /teams/{teamId}/report-schedule:
+    put:
+      operationId: update-report-schedule
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportScheduleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 주간 보고서 일정 (관리자)
+      tags:
+        - team
   /users/me:
     get:
       operationId: get-me

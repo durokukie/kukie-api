@@ -65,3 +65,37 @@ huma.Register(api, huma.Operation{
 2. 헤더가 없으면 액세스 쿠키(`__Host-kukie_access`, 로컬 `kukie_access`). 쿠키가 있는데 `Sec-Fetch-Site` 가 `same-origin`·`none` 이 아니면 403 `CROSS_SITE_COOKIE`.
 3. 토큰이 만료면 401 `EXPIRED_TOKEN`, 깨졌거나 access 가 아니면 401 `INVALID_TOKEN`.
 4. 통과하면 활성 사용자로 기록하고(1분에 한 번, Redis HyperLogLog) 핸들러로 간다.
+
+## 팀 역할이 필요한 작업
+
+Kotlin 의 `@TeamRoleRequired(TeamRole.ADMIN)` 자리다. 인증 미들웨어 **뒤에** 둔다.
+
+```go
+Middlewares: huma.Middlewares{h.authn.Required(api), h.guard.Require(api, team.RoleAdmin)},
+```
+
+경로에 `{teamId}` 가 있어야 한다. UUID 가 아니면 400, 그 팀 구성원이 아니면(팀이 없어도) 403 `NOT_TEAM_MEMBER`, 역할이 모자라면 403 `INSUFFICIENT_TEAM_ROLE`.
+
+## 경로 구조체 끼워 넣기
+
+여러 입력이 같은 경로 변수를 쓰면 구조체를 끼워 넣는다(임베딩). **끼워 넣는 타입은 대문자(공개)여야 한다.**
+비공개 타입을 끼우면 reflection 이 안쪽 필드를 채우지 못해서 Huma 가 경로 값을 넣지 못한다(빈 문자열이 된다).
+
+```go
+type TeamPath struct {
+	TeamID string `path:"teamId" format:"uuid"` // 경로 UUID 는 string + format:"uuid" 로 받고 핸들러에서 uuid.Parse
+}
+
+type updateTeamInput struct {
+	TeamPath
+	Body teamNameBody
+}
+```
+
+## 시간 JSON
+
+DB 의 `timestamp` 는 `jsontime.DateTime`(`"2026-12-12T01:23:45.123456"`), `time` 은 `jsontime.Time`(`"18:30:00"`)으로 내보낸다. Kotlin Jackson 과 같은 모양이다.
+
+## 빈 목록
+
+목록 응답은 `[]T{}` 로 시작한다. Go 의 nil 슬라이스는 JSON `null` 이 되는데, Kotlin 은 `[]` 를 준다.
