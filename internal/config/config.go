@@ -32,6 +32,8 @@ type Config struct {
 
 	Database Database
 	Redis    Redis
+	Auth     Auth
+	Features Features
 }
 
 // Database 는 Postgres 접속 정보다.
@@ -49,6 +51,36 @@ type Redis struct {
 	Addr     string
 	Password string
 	DB       int
+}
+
+// Auth 는 로그인 설정이다. 이름은 Kotlin application.yaml 의 jwt.* · auth.cookie.* · oauth.github.* 와 같다.
+type Auth struct {
+	// JWTSecret 은 HS256 서명 키다 (JWT_SECRET, 32바이트 이상). Kotlin 과 같은 값이면 서로의 토큰을 읽는다.
+	JWTSecret string
+	// AccessTTL·RefreshTTL 은 토큰 수명이다 (JWT_ACCESS_TOKEN_EXPIRATION 30m, JWT_REFRESH_TOKEN_EXPIRATION 30d).
+	AccessTTL  time.Duration
+	RefreshTTL time.Duration
+	// CookieSecure 가 true 면 쿠키에 Secure 와 __Host- 접두사를 붙인다 (AUTH_COOKIE_SECURE, 기본 true. 로컬 http 는 false).
+	CookieSecure bool
+	// GitHubClientID·Secret 은 GitHub OAuth 앱 값이다 (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET).
+	GitHubClientID     string
+	GitHubClientSecret string
+}
+
+// Validate 는 서버를 띄울 때만 부른다 (migrate 명령은 JWT 가 필요 없다).
+func (a Auth) Validate() error {
+	if len(a.JWTSecret) < 32 {
+		return errors.New("JWT_SECRET 은 32바이트 이상이어야 합니다 (Kotlin 과 같은 값)")
+	}
+	return nil
+}
+
+// Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
+type Features struct {
+	// Serving 은 KUKIE_GATEWAY_INTERNAL_TOKEN 이 있으면 true (게이트웨이 API 가 동작한다).
+	Serving bool
+	// Hosting 은 HOSTING_STATE_BUCKET 과 HOSTING_COMMANDS_QUEUE_URL 이 둘 다 있으면 true.
+	Hosting bool
 }
 
 // Load 는 실제 환경변수에서 읽는다.
@@ -125,6 +157,26 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DB:       redisDB,
 	}
 
+	cfg.Auth = Auth{
+		JWTSecret:          getenv("JWT_SECRET"),
+		GitHubClientID:     env("GITHUB_CLIENT_ID", ""),
+		GitHubClientSecret: env("GITHUB_CLIENT_SECRET", ""),
+	}
+	if cfg.Auth.AccessTTL, err = springDuration(env("JWT_ACCESS_TOKEN_EXPIRATION", "30m")); err != nil {
+		errs = append(errs, fmt.Errorf("JWT_ACCESS_TOKEN_EXPIRATION: %w", err))
+	}
+	if cfg.Auth.RefreshTTL, err = springDuration(env("JWT_REFRESH_TOKEN_EXPIRATION", "30d")); err != nil {
+		errs = append(errs, fmt.Errorf("JWT_REFRESH_TOKEN_EXPIRATION: %w", err))
+	}
+	if cfg.Auth.CookieSecure, err = strconv.ParseBool(env("AUTH_COOKIE_SECURE", "true")); err != nil {
+		errs = append(errs, fmt.Errorf("AUTH_COOKIE_SECURE: %w", err))
+	}
+
+	cfg.Features = Features{
+		Serving: env("KUKIE_GATEWAY_INTERNAL_TOKEN", "") != "",
+		Hosting: env("HOSTING_STATE_BUCKET", "") != "" && env("HOSTING_COMMANDS_QUEUE_URL", "") != "",
+	}
+
 	// errors.Join 은 여러 오류를 하나로 묶는다. 잘못된 값을 한 번에 다 보여 주려는 것이다.
 	return cfg, errors.Join(errs...)
 }
@@ -164,4 +216,16 @@ func FromJDBC(jdbcURL, user, password string) (Database, error) {
 	u.RawQuery = out.Encode()
 
 	return Database{URL: u.String(), Host: u.Host + u.Path, IgnoredParams: ignored}, nil
+}
+
+// springDuration 은 Spring 의 기간 표기(30m, 30d)를 읽는다. Go 의 time.ParseDuration 은 "d"(일)를 모른다.
+func springDuration(s string) (time.Duration, error) {
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("기간을 읽지 못했습니다: %q", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(s)
 }

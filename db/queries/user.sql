@@ -1,4 +1,27 @@
--- sqlc 연결을 확인하는 첫 쿼리. 2단계(GitHub 로그인)에서 실제로 쓴다.
+-- 회원 (tbl_user). Kotlin 의 UserRepository 에서 쓰는 것만 옮긴다.
 
 -- name: GetUserByID :one
 select * from tbl_user where id = $1;
+
+-- name: GetUserByEmail :one
+-- 이메일은 저장할 때 trim + 소문자로 맞춘다 (Kotlin Email 값 객체).
+select * from tbl_user where email = $1;
+
+-- name: LockUserByID :one
+-- 다른 요청이 그사이 GitHub 연결을 바꾸지 못하게 행을 잠근다 (트랜잭션 안에서만 쓴다).
+select * from tbl_user where id = $1 for update;
+
+-- name: ExistsUserByGitHubID :one
+select exists(select 1 from tbl_user where github_id = $1);
+
+-- name: CreateUser :one
+insert into tbl_user (id, name, email, password, avatar_url, github_id, github_login, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+returning *;
+
+-- name: UpdateUserGitHubProfile :one
+-- 로그인 때 바뀐 사진·GitHub 연결만 쓴다 (Kotlin @DynamicUpdate 처럼 다른 열은 건드리지 않는다).
+update tbl_user
+set avatar_url = $2, github_id = $3, github_login = $4, updated_at = $5
+where id = $1
+returning *;

@@ -13,7 +13,7 @@ Kukie API 서버([durokukie/kukie-server](https://github.com/durokukie/kukie-ser
 2. **같은 Postgres 스키마.** kukie-server 의 Flyway V1~V39 를 그대로 옮겨 왔다. 같은 DB 에 붙어도 된다.
    넘겨받는 방법은 [docs/db-migrations.md](docs/db-migrations.md).
 
-환경변수 이름도 Kotlin 서버와 같다(`SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST`, `SERVER_PORT` …). 같은 시크릿을 붙여도 뜬다.
+환경변수 이름도 Kotlin 서버와 같다(`SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST`, `SERVER_PORT` …). 로그인은 `JWT_SECRET`(32바이트 이상, Kotlin 과 같은 값이면 서로의 토큰을 읽는다), `AUTH_COOKIE_SECURE`, `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` 을 쓴다. 같은 시크릿을 붙여도 뜬다.
 
 ## 스택
 
@@ -38,6 +38,11 @@ cmd/server        서버 main
 cmd/migrate       스키마 올리기 main (한 번 돌고 끝남)
 internal/config   환경변수 → 설정
 api/openapi.yaml   코드에서 뽑은 API 설명서 (make openapi)
+internal/app       부품 조립 (서버와 통합 시험이 같이 씀)
+internal/apperr    공통 오류 타입 {code, message}
+internal/auth      로그인: JWT, 쿠키, 리프레시 세션(Redis), GitHub OAuth, 인증 미들웨어
+internal/user      회원 (/users/me)
+internal/activity  활성 사용자 기록 (Redis HyperLogLog)
 internal/httpapi  Echo + Huma 조립: 미들웨어, 오류 모양, /actuator/health, 도메인별 경로 목록(routes.go)
 internal/migrate  goose + Flyway 넘겨받기
 internal/platform Postgres·Redis 연결
@@ -84,8 +89,8 @@ Spring Actuator 와 같은 주소·모양이다. 쿠버네티스 probe(kukie-man
 
 ## 로드맵
 
-1. **뼈대** ← 지금. 설정, 로그, 정상 종료, health, Postgres·Redis, sqlc·goose, 멀티 아키텍처 이미지, CI
-2. GitHub 로그인 + 지금 화면과 호환되는 JWT 쿠키
+1. **뼈대** — 끝. 설정, 로그, 정상 종료, health, Postgres·Redis, sqlc·goose, 멀티 아키텍처 이미지, CI, Huma
+2. **GitHub 로그인** ← 지금. JWT·쿠키·리프레시 세션을 Kotlin 과 같게. `POST /auth/oauth/github`, `POST /auth/refresh`, `DELETE /auth/logout`, `GET /users/me`. 이메일·Google·handoff 는 아직
 3. 팀 · 멤버 · 초대 (+ 초대함)
 4. 클러스터 목록
 5. 클러스터 연결: kubeconfig → EKS(Kukie OIDC) → OKE

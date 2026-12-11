@@ -12,6 +12,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
+
+	"github.com/durokukie/kukie-api/internal/apperr"
 )
 
 // pingFunc 는 함수 하나를 Pinger 로 쓰게 해 준다 (net/http 의 HandlerFunc 와 같은 요령).
@@ -112,7 +114,7 @@ func TestHumaErrorsMatchKotlinShape(t *testing.T) {
 			if in.Body.Name == "boom" {
 				return nil, errors.New("예상하지 못한 오류")
 			}
-			return nil, &Error{http.StatusForbidden, "TEAM_ACCESS_DENIED", "팀에 접근할 수 없습니다."}
+			return nil, apperr.New(http.StatusForbidden, "TEAM_ACCESS_DENIED", "팀에 접근할 수 없습니다.")
 		})
 
 	tests := []struct {

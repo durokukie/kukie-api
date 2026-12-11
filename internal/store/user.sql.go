@@ -7,18 +7,160 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const createUser = `-- name: CreateUser :one
+insert into tbl_user (id, name, email, password, avatar_url, github_id, github_login, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+returning id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at
+`
+
+type CreateUserParams struct {
+	ID          uuid.UUID
+	Name        string
+	Email       string
+	Password    *string
+	AvatarUrl   *string
+	GithubID    *int64
+	GithubLogin *string
+	CreatedAt   time.Time
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (TblUser, error) {
+	row := q.db.QueryRow(ctx, createUser,
+		arg.ID,
+		arg.Name,
+		arg.Email,
+		arg.Password,
+		arg.AvatarUrl,
+		arg.GithubID,
+		arg.GithubLogin,
+		arg.CreatedAt,
+	)
+	var i TblUser
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Password,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.GithubID,
+		&i.GithubLogin,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const existsUserByGitHubID = `-- name: ExistsUserByGitHubID :one
+select exists(select 1 from tbl_user where github_id = $1)
+`
+
+func (q *Queries) ExistsUserByGitHubID(ctx context.Context, githubID *int64) (bool, error) {
+	row := q.db.QueryRow(ctx, existsUserByGitHubID, githubID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const getUserByEmail = `-- name: GetUserByEmail :one
+select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where email = $1
+`
+
+// 이메일은 저장할 때 trim + 소문자로 맞춘다 (Kotlin Email 값 객체).
+func (q *Queries) GetUserByEmail(ctx context.Context, email string) (TblUser, error) {
+	row := q.db.QueryRow(ctx, getUserByEmail, email)
+	var i TblUser
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Password,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.GithubID,
+		&i.GithubLogin,
+		&i.DeletedAt,
+	)
+	return i, err
+}
 
 const getUserByID = `-- name: GetUserByID :one
 
 select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where id = $1
 `
 
-// sqlc 연결을 확인하는 첫 쿼리. 2단계(GitHub 로그인)에서 실제로 쓴다.
+// 회원 (tbl_user). Kotlin 의 UserRepository 에서 쓰는 것만 옮긴다.
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (TblUser, error) {
 	row := q.db.QueryRow(ctx, getUserByID, id)
+	var i TblUser
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Password,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.GithubID,
+		&i.GithubLogin,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const lockUserByID = `-- name: LockUserByID :one
+select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where id = $1 for update
+`
+
+// 다른 요청이 그사이 GitHub 연결을 바꾸지 못하게 행을 잠근다 (트랜잭션 안에서만 쓴다).
+func (q *Queries) LockUserByID(ctx context.Context, id uuid.UUID) (TblUser, error) {
+	row := q.db.QueryRow(ctx, lockUserByID, id)
+	var i TblUser
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Password,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.GithubID,
+		&i.GithubLogin,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const updateUserGitHubProfile = `-- name: UpdateUserGitHubProfile :one
+update tbl_user
+set avatar_url = $2, github_id = $3, github_login = $4, updated_at = $5
+where id = $1
+returning id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at
+`
+
+type UpdateUserGitHubProfileParams struct {
+	ID          uuid.UUID
+	AvatarUrl   *string
+	GithubID    *int64
+	GithubLogin *string
+	UpdatedAt   time.Time
+}
+
+// 로그인 때 바뀐 사진·GitHub 연결만 쓴다 (Kotlin @DynamicUpdate 처럼 다른 열은 건드리지 않는다).
+func (q *Queries) UpdateUserGitHubProfile(ctx context.Context, arg UpdateUserGitHubProfileParams) (TblUser, error) {
+	row := q.db.QueryRow(ctx, updateUserGitHubProfile,
+		arg.ID,
+		arg.AvatarUrl,
+		arg.GithubID,
+		arg.GithubLogin,
+		arg.UpdatedAt,
+	)
 	var i TblUser
 	err := row.Scan(
 		&i.ID,

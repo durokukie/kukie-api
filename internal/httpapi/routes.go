@@ -2,40 +2,29 @@ package httpapi
 
 import "github.com/danielgtaylor/huma/v2"
 
-// domain 은 Kotlin 서버의 패키지 하나(com.duro.kukie.<name>)에 해당하는 경로 묶음이다.
+// Module 은 도메인 하나의 경로 묶음이다. 도메인 패키지(internal/auth 등)가 이 메서드를 가진 값을 만들고,
+// main 이 Deps.Modules 에 넣어 넘긴다. httpapi 는 도메인 패키지를 import 하지 않는다(순환 import 방지).
 //
-// 경로는 Caddy 가 /api 를 뗀 뒤의 모양이다 (화면은 /api/teams 를 부르고 서버는 /teams 를 받는다).
-// 아직 옮기지 않은 도메인은 register 가 nil 이고, 그 경로는 Kotlin 서버처럼 404 NOT_FOUND 를 준다.
-// 도메인을 옮길 때 internal/<name> 패키지를 만들고 register 에 그 패키지의 Register 를 넣는다.
 // Register 는 huma.Register 로 작업을 올린다. 그러면 그 경로가 OpenAPI 문서에도 저절로 들어간다.
-type domain struct {
-	name     string
-	paths    []string
-	stage    string
-	register func(api huma.API, d Deps)
+type Module interface {
+	Register(api huma.API)
 }
 
-// domains 는 로드맵 순서다. README 의 「로드맵」과 같이 고친다.
-var domains = []domain{
-	{name: "auth", paths: []string{"/auth"}, stage: "2. GitHub 로그인 + JWT 쿠키"},
-	{name: "user", paths: []string{"/users"}, stage: "2. GitHub 로그인 + JWT 쿠키"},
-	{name: "team", paths: []string{"/teams"}, stage: "3. 팀·멤버·초대"},
-	{name: "inbox", paths: []string{"/inbox"}, stage: "3. 팀·멤버·초대"},
-	{name: "cluster", paths: []string{"/clusters", "/clusters/aws", "/clusters/oke", "/aws/install/{code}", "/oke/install/{code}", "/oidc/{issuerTeamId}", "/internal/clusters"}, stage: "4. 클러스터 목록 → 5. 클러스터 연결"},
-	{name: "chat", paths: []string{"/conversations", "/internal/conversations", "/internal/runs"}, stage: "6. 나머지 도메인"},
-	{name: "actionplan", paths: []string{"/action-plans"}, stage: "6. 나머지 도메인"},
-	{name: "report", paths: []string{"/reports"}, stage: "6. 나머지 도메인"},
-	{name: "gitops", paths: []string{"/github-app", "/teams/{teamId}/github-app", "/clusters/{clusterId}/manifest-repos"}, stage: "6. 나머지 도메인"},
-	{name: "hosting", paths: []string{"/hosting"}, stage: "6. 나머지 도메인"},
-	{name: "serving", paths: []string{"/clusters/{clusterId}/gpu", "/internal/serving-gateway"}, stage: "6. 나머지 도메인"},
-	{name: "modelcatalog", paths: []string{"/gpu/model-candidates", "/clusters/{clusterId}/gpu/model-favorites"}, stage: "6. 나머지 도메인"},
-	{name: "llmmodel", paths: []string{"/internal/llm-model"}, stage: "6. 나머지 도메인"},
-}
-
-func registerDomains(api huma.API, d Deps) {
-	for _, dom := range domains {
-		if dom.register != nil {
-			dom.register(api, d)
-		}
-	}
-}
+// 도메인 로드맵 (Kotlin 패키지 com.duro.kukie.<name> 하나 = 도메인 하나). README 「로드맵」과 같이 고친다.
+// 경로는 Caddy 가 /api 를 뗀 뒤의 모양이다. 아직 옮기지 않은 도메인의 경로는 Kotlin 처럼 404 NOT_FOUND 를 준다.
+// 도메인을 옮기면 internal/<name> 패키지를 만들고 internal/app/app.go 의 Modules 에 넣는다.
+//
+//	도메인        경로                                                         단계   상태
+//	auth          /auth                                                         2      GitHub 로그인·재발급·로그아웃 옮김
+//	user          /users                                                        2      GET /users/me 옮김
+//	team, inbox   /teams, /inbox                                                3
+//	cluster       /clusters, /clusters/aws, /clusters/oke, /aws/install/{code},  4·5
+//	              /oke/install/{code}, /oidc/{issuerTeamId}, /internal/clusters
+//	chat          /conversations, /internal/conversations, /internal/runs       6
+//	actionplan    /action-plans                                                 6
+//	report        /reports                                                      6
+//	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6
+//	hosting       /hosting                                                      6
+//	serving       /clusters/{clusterId}/gpu, /internal/serving-gateway          6
+//	modelcatalog  /gpu/model-candidates, …/gpu/model-favorites                  6
+//	llmmodel      /internal/llm-model                                           6

@@ -54,7 +54,7 @@ sqlc: ## db/queries 로 internal/store 코드 다시 만들기
 
 .PHONY: openapi
 openapi: ## 코드에서 api/openapi.yaml 다시 뽑기 (핸들러를 바꾼 뒤)
-	go test ./internal/httpapi -run TestOpenAPIFile -update
+	go test ./internal/app -run TestOpenAPIFile -update
 
 .PHONY: build
 build: ## bin/ 에 실행 파일 만들기

@@ -40,6 +40,99 @@ components:
       required:
         - status
       type: object
+    OAuthLogInBody:
+      additionalProperties: false
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        signedUp:
+          description: 이번 로그인으로 가입했으면 true
+          type: boolean
+      required:
+        - accessToken
+        - refreshToken
+        - signedUp
+      type: object
+    OauthLogInInputBody:
+      additionalProperties: true
+      properties:
+        code:
+          description: OAuth 제공자로부터 발급받은 인가 코드
+          minLength: 1
+          type: string
+        codeVerifier:
+          description: PKCE code verifier (인가 요청에 code challenge 를 쓴 경우 필수)
+          type: string
+        redirectUri:
+          description: 인가 코드를 발급받을 때 사용한 리다이렉트 URI
+          minLength: 1
+          type: string
+      required:
+        - code
+        - redirectUri
+      type: object
+    RefreshInputBody:
+      additionalProperties: true
+      properties:
+        refreshToken:
+          minLength: 1
+          type: string
+      required:
+        - refreshToken
+      type: object
+    TokenBody:
+      additionalProperties: false
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+      required:
+        - accessToken
+        - refreshToken
+      type: object
+    UserResponse:
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        githubLogin:
+          description: 연결한 GitHub 계정명. 없으면 null
+          type:
+            - string
+            - "null"
+        hasPassword:
+          description: 이메일 비밀번호가 설정돼 있는지
+          type: boolean
+        hostingEnabled:
+          description: 호스팅 화면을 쓸 수 있는지
+          type: boolean
+        id:
+          type: string
+        name:
+          type: string
+        servingEnabled:
+          description: 서빙 화면을 쓸 수 있는지
+          type: boolean
+      required:
+        - id
+        - name
+        - email
+        - hasPassword
+        - githubLogin
+      type: object
+  securitySchemes:
+    bearer:
+      bearerFormat: JWT
+      scheme: bearer
+      type: http
+    cookie:
+      description: 로컬 http 에서는 kukie_access
+      in: cookie
+      name: __Host-kukie_access
+      type: apiKey
 info:
   description: Kukie API 서버 (Go). 화면은 /api 아래로 부르고 Caddy 가 /api 를 뗀다.
   title: Kukie API
@@ -103,5 +196,116 @@ paths:
       summary: 쿠버네티스 readiness probe (종료 중이면 503)
       tags:
         - actuator
+  /auth/logout:
+    delete:
+      operationId: log-out
+      responses:
+        "204":
+          description: No Content
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 이 로그인(세션)만 끊고 쿠키를 지운다. 다른 창·기기는 그대로
+      tags:
+        - auth
+  /auth/oauth/{provider}:
+    post:
+      operationId: oauth-log-in
+      parameters:
+        - description: OAuth 제공자
+          in: path
+          name: provider
+          required: true
+          schema:
+            description: OAuth 제공자
+            enum:
+              - github
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OauthLogInInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthLogInBody"
+          description: OK
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 소셜 로그인 (처음이면 가입). 토큰을 본문과 httpOnly 쿠키로 함께 준다
+      tags:
+        - auth
+  /auth/refresh:
+    post:
+      operationId: refresh-token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshInputBody"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenBody"
+          description: OK
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 토큰 재발급. 본문의 refreshToken, 없으면 리프레시 쿠키를 쓴다
+      tags:
+        - auth
+  /users/me:
+    get:
+      operationId: get-me
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 로그인한 회원. 에이전트도 이것으로 토큰을 확인한다
+      tags:
+        - user
 servers:
   - url: /api

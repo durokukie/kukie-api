@@ -14,8 +14,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/durokukie/kukie-api/internal/app"
 	"github.com/durokukie/kukie-api/internal/config"
-	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/logging"
 	"github.com/durokukie/kukie-api/internal/platform/postgres"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
@@ -34,7 +34,13 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("설정 오류: %w", err)
 	}
+	if err := cfg.Auth.Validate(); err != nil {
+		return err
+	}
 	logger := logging.New(cfg)
+	if cfg.Auth.GitHubClientID == "" {
+		logger.Warn("GITHUB_CLIENT_ID 가 없어 GitHub 로그인은 401 OAUTH_LOGIN_FAILED 를 줍니다")
+	}
 
 	// SIGINT(Ctrl+C)·SIGTERM(쿠버네티스가 파드를 끌 때)을 받으면 ctx 가 취소된다.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -52,13 +58,12 @@ func run() error {
 	rdb := redis.Open(cfg.Redis)
 	defer func() { _ = rdb.Close() }()
 
-	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
-	e, _ := httpapi.New(httpapi.Deps{Logger: logger, Health: health, APIDocs: cfg.APIDocs})
+	a := app.New(cfg, logger, pool, rdb)
 
 	// 종료 신호가 오면 readiness 를 먼저 내린다. 그 뒤 Echo 가 처리 중인 요청을 ShutdownTimeout 까지 기다린다.
 	go func() {
 		<-ctx.Done()
-		health.MarkShuttingDown()
+		a.Health.MarkShuttingDown()
 		logger.Info("종료 신호를 받았습니다. 처리 중인 요청을 기다립니다", "timeout", cfg.ShutdownTimeout)
 	}()
 
@@ -70,7 +75,7 @@ func run() error {
 		GracefulTimeout: cfg.ShutdownTimeout,
 		OnShutdownError: func(err error) { logger.Error("정상 종료 실패", "err", err) },
 	}
-	if err := sc.Start(ctx, e); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := sc.Start(ctx, a.Echo); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	logger.Info("서버를 멈췄습니다")

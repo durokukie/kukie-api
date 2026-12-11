@@ -92,3 +92,26 @@ func TestLoadCollectsAllErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "SERVER_PORT")
 	assert.Contains(t, err.Error(), "LOG_FORMAT")
 }
+
+func TestAuthDefaultsMatchKotlin(t *testing.T) {
+	cfg, err := LoadFrom(fakeEnv(nil))
+	require.NoError(t, err)
+	assert.Equal(t, 30*time.Minute, cfg.Auth.AccessTTL)
+	assert.Equal(t, 30*24*time.Hour, cfg.Auth.RefreshTTL)
+	assert.True(t, cfg.Auth.CookieSecure)
+	assert.Error(t, cfg.Auth.Validate(), "JWT_SECRET 이 없으면 서버를 띄우지 않는다")
+
+	cfg, err = LoadFrom(fakeEnv(map[string]string{
+		"JWT_SECRET":                   "0123456789abcdef0123456789abcdef",
+		"AUTH_COOKIE_SECURE":           "false",
+		"JWT_REFRESH_TOKEN_EXPIRATION": "7d",
+		"KUKIE_GATEWAY_INTERNAL_TOKEN": "x",
+		"HOSTING_STATE_BUCKET":         "b",
+	}))
+	require.NoError(t, err)
+	assert.NoError(t, cfg.Auth.Validate())
+	assert.False(t, cfg.Auth.CookieSecure)
+	assert.Equal(t, 7*24*time.Hour, cfg.Auth.RefreshTTL)
+	assert.True(t, cfg.Features.Serving)
+	assert.False(t, cfg.Features.Hosting, "큐 주소가 없으면 호스팅은 꺼져 있다")
+}

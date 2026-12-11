@@ -1,0 +1,47 @@
+// Package app 은 부품을 조립해 HTTP 서버 하나를 만든다. cmd/server 와 통합 시험이 같은 조립을 쓴다.
+package app
+
+import (
+	"log/slog"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/labstack/echo/v5"
+
+	"github.com/durokukie/kukie-api/internal/activity"
+	"github.com/durokukie/kukie-api/internal/auth"
+	"github.com/durokukie/kukie-api/internal/config"
+	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/platform/redis"
+	"github.com/durokukie/kukie-api/internal/user"
+)
+
+// App 은 조립된 서버다. 시험에서 바꿀 부품(GitHub 주소)을 밖으로 내 둔다.
+type App struct {
+	Echo   *echo.Echo
+	API    huma.API
+	Health *httpapi.Health
+	GitHub *auth.GitHub
+}
+
+// New 는 의존성을 손으로 이어 붙인다(수동 의존성 주입). 화살표를 따라가면 무엇이 어디로 가는지 다 보인다.
+func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.Client) *App {
+	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
+	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
+	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
+	github := auth.NewGitHub(cfg.Auth.GitHubClientID, cfg.Auth.GitHubClientSecret)
+	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger))
+	authSvc := auth.NewService(pool, tokens, sessions, github)
+
+	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
+	e, api := httpapi.New(httpapi.Deps{
+		Logger:  logger,
+		Health:  health,
+		APIDocs: cfg.APIDocs,
+		Modules: []httpapi.Module{
+			auth.NewHandler(authSvc, cookies, authn),
+			user.NewHandler(pool, cfg.Features, authn),
+		},
+	})
+	return &App{Echo: e, API: api, Health: health, GitHub: github}
+}
