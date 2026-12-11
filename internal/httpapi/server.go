@@ -21,6 +21,8 @@ import (
 type Deps struct {
 	Logger *slog.Logger
 	Health *Health
+	// Modules 는 도메인별 경로 묶음이다 (routes.go).
+	Modules []Module
 	// APIDocs 가 true 면 /openapi.json·/openapi.yaml·/docs 를 연다 (Kotlin 처럼 dev·로컬만).
 	APIDocs bool
 }
@@ -36,7 +38,9 @@ func New(d Deps) (*echo.Echo, huma.API) {
 
 	api := humaecho.New(e, humaConfig(d.APIDocs))
 	d.Health.register(api)
-	registerDomains(api, d)
+	for _, m := range d.Modules {
+		m.Register(api)
+	}
 	return e, api
 }
 
@@ -47,6 +51,11 @@ func humaConfig(docs bool) huma.Config {
 	cfg.Servers = []*huma.Server{{URL: "/api"}}
 	// 기본값은 응답 본문에 "$schema" 필드와 Link 헤더를 넣는다. Kotlin 응답 모양과 달라지므로 끈다.
 	cfg.CreateHooks = nil
+	// 로그인한 요청은 access 토큰을 Authorization: Bearer 헤더나 httpOnly 쿠키로 보낸다 (Kotlin 과 같다).
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		SecurityBearer: {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
+		SecurityCookie: {Type: "apiKey", In: "cookie", Name: "__Host-kukie_access", Description: "로컬 http 에서는 kukie_access"},
+	}
 	if !docs {
 		cfg.OpenAPIPath, cfg.DocsPath, cfg.SchemasPath = "", "", ""
 	}
@@ -79,3 +88,12 @@ func requestLogger(logger *slog.Logger) echo.MiddlewareFunc {
 		},
 	})
 }
+
+// OpenAPI 에 적는 인증 방식 이름. 로그인이 필요한 작업의 Security 에 넣는다.
+const (
+	SecurityBearer = "bearer"
+	SecurityCookie = "cookie"
+)
+
+// Authenticated 는 "로그인 필요"를 OpenAPI 에 적는 값이다. 둘 중 하나면 된다.
+var Authenticated = []map[string][]string{{SecurityBearer: {}}, {SecurityCookie: {}}}
