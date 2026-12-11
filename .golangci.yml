@@ -1,0 +1,23 @@
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - misspell
+    - noctx
+    - sqlclosecheck
+    - unconvert
+  exclusions:
+    generated: lax # internal/store 는 sqlc 가 만든다
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/durokukie/kukie-api
