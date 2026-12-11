@@ -28,7 +28,11 @@ type App struct {
 }
 
 // New 는 의존성을 손으로 이어 붙인다(수동 의존성 주입). 화살표를 따라가면 무엇이 어디로 가는지 다 보인다.
-func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.Client) *App {
+func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.Client) (*App, error) {
+	cipher, err := cluster.NewCipher(cfg.Cluster.CredentialKey)
+	if err != nil {
+		return nil, err
+	}
 	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
@@ -47,8 +51,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			user.NewHandler(pool, cfg.Features, authn),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
-			cluster.NewHandler(cluster.NewService(pool, logger), authn),
+			cluster.NewHandler(cluster.NewService(pool, logger, cipher, cluster.NewAddressChecker(cfg.Cluster.AllowLocal)), authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github}
+	return &App{Echo: e, API: api, Health: health, GitHub: github}, nil
 }

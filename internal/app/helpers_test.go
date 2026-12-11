@@ -16,7 +16,10 @@ import (
 	"github.com/durokukie/kukie-api/internal/testsupport"
 )
 
-const testSecret = "kukie-test-secret-0123456789abcdef"
+const (
+	testSecret        = "kukie-test-secret-0123456789abcdef"
+	testCredentialKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+)
 
 // testApp 은 진짜 Postgres·Redis 컨테이너에 붙은 서버 하나다.
 type testApp struct {
@@ -31,13 +34,15 @@ func newTestApp(t *testing.T, env map[string]string) testApp {
 	t.Helper()
 	pool := testsupport.Postgres(t)
 	rdb := testsupport.Redis(t)
-	all := map[string]string{"JWT_SECRET": testSecret, "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "cs"}
+	all := map[string]string{"JWT_SECRET": testSecret, "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "cs",
+		"KUKIE_CREDENTIAL_KEY": testCredentialKey}
 	for k, v := range env {
 		all[k] = v
 	}
 	cfg, err := config.LoadFrom(func(k string) string { return all[k] })
 	require.NoError(t, err)
-	a := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, rdb)
+	a, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, rdb)
+	require.NoError(t, err)
 	return testApp{App: a, client: client{t, a.Echo}, pool: pool, rdb: rdb, tokens: auth.NewTokens(testSecret, time.Hour, time.Hour)}
 }
 

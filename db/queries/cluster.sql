@@ -54,3 +54,17 @@ delete from tbl_report where cluster_id = $1;
 
 -- name: DeleteCluster :exec
 delete from tbl_cluster where id = $1;
+
+-- name: CreateCluster :one
+insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+                         context_name, default_namespace, fingerprint, status, created_at, updated_at)
+values ($1, $2, $3, $4, 'GENERIC', $5, $6, $7, $8, $9, $10, $11, 'disconnected', $12, $12)
+returning *;
+
+-- name: ReplaceClusterConnection :one
+-- kubeconfig 를 바꾸면 접속 대상이 바뀌므로 상태를 disconnected 로, GPU 여부를 모름(null)으로 되돌린다.
+update tbl_cluster
+set name = $2, default_namespace = $3, api_server = $4, ca_data = $5, insecure = $6, credential = $7,
+    fingerprint = $8, status = 'disconnected', has_gpu = null, updated_at = $9
+where id = $1
+returning *;

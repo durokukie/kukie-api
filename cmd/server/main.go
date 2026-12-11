@@ -58,7 +58,10 @@ func run() error {
 	rdb := redis.Open(cfg.Redis)
 	defer func() { _ = rdb.Close() }()
 
-	a := app.New(cfg, logger, pool, rdb)
+	a, err := app.New(cfg, logger, pool, rdb)
+	if err != nil {
+		return err
+	}
 
 	// 종료 신호가 오면 readiness 를 먼저 내린다. 그 뒤 Echo 가 처리 중인 요청을 ShutdownTimeout 까지 기다린다.
 	go func() {

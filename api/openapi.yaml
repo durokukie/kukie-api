@@ -296,6 +296,30 @@ components:
       required:
         - refreshToken
       type: object
+    RegisterInputBody:
+      additionalProperties: true
+      properties:
+        context:
+          type: string
+        kubeconfig:
+          description: 토큰 또는 client certificate 가 안에 적힌 kubeconfig (exec·파일 경로는 안 됨)
+          minLength: 1
+          type: string
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        namespace:
+          maxLength: 63
+          type: string
+        teamId:
+          format: uuid
+          type: string
+      required:
+        - kubeconfig
+        - name
+        - teamId
+      type: object
     ReportSchedule:
       additionalProperties: false
       properties:
@@ -507,9 +531,10 @@ components:
       additionalProperties: true
       properties:
         context:
+          description: kubeconfig 에서 고를 context. 없으면 current-context
           type: string
         kubeconfig:
-          description: 아직 옮기지 않았다 (501)
+          description: 접속 대상·자격 정보를 바꾼다. EKS·OKE 는 안 된다
           type: string
         name:
           maxLength: 100
@@ -755,6 +780,33 @@ paths:
         - bearer: []
         - cookie: []
       summary: 클러스터 목록
+      tags:
+        - cluster
+    post:
+      operationId: register-cluster
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: kubeconfig 로 클러스터 등록 (팀 관리자)
       tags:
         - cluster
   /clusters/{clusterId}:
