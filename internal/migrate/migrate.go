@@ -1,8 +1,8 @@
 // Package migrate 는 goose 로 스키마를 올린다. Kotlin 서버가 쓰던 Flyway 이력이 있으면 먼저 넘겨받는다.
 //
 // 넘겨받기(adopt): goose 기록 표(goose_db_version)가 없고 Flyway 기록 표(flyway_schema_history)가
-// V39 까지 성공으로 끝나 있으면, goose 표를 만들고 1~39 를 "이미 적용됨"으로 적는다.
-// 그러면 goose 는 1~39 를 다시 돌리지 않고 40 부터 돌린다. 빈 DB 라면 1 부터 다 돌린다.
+// FlywayLastVersion 까지 성공으로 끝나 있으면, goose 표를 만들고 1~FlywayLastVersion 을 "이미 적용됨"으로 적는다.
+// 그러면 goose 는 그 파일들을 다시 돌리지 않고 다음 버전부터 돌린다. 빈 DB 라면 1 부터 다 돌린다.
 package migrate
 
 import (
@@ -20,7 +20,7 @@ import (
 )
 
 // FlywayLastVersion 은 Flyway 에서 옮겨 온 마지막 버전이다. Kotlin 서버에 V40 이 생기면 파일을 옮기고 이 값을 올린다.
-const FlywayLastVersion = 39
+const FlywayLastVersion = 40
 
 const gooseTable = "goose_db_version"
 
@@ -86,7 +86,7 @@ func adoptFlyway(ctx context.Context, sqlDB *sql.DB, logger *slog.Logger) error 
 	if err != nil {
 		return err
 	}
-	// 한 트랜잭션 안에서 표를 만들고 0~39 를 적는다. 중간에 실패하면 아무것도 남지 않는다.
+	// 한 트랜잭션 안에서 표를 만들고 0~FlywayLastVersion 을 적는다. 중간에 실패하면 아무것도 남지 않는다.
 	tx, err := sqlDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

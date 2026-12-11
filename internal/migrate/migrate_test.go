@@ -55,7 +55,7 @@ func TestUp(t *testing.T) {
 		d := newDB(t, "flyway")
 		simulateFlyway(t, d, FlywayLastVersion)
 
-		// 1~39 를 다시 돌렸다면 create table tbl_user 가 "이미 있음"으로 실패한다.
+		// 옮긴 파일을 다시 돌렸다면 create table tbl_user 가 "이미 있음"으로 실패한다.
 		require.NoError(t, Up(ctx, d, logger))
 		assert.Equal(t, int64(FlywayLastVersion), gooseVersion(t, d))
 	})
@@ -66,7 +66,7 @@ func TestUp(t *testing.T) {
 
 		err := Up(ctx, d, logger)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "V38")
+		assert.Contains(t, err.Error(), fmt.Sprintf("V%d", FlywayLastVersion-1))
 		assert.False(t, exists(t, d, gooseTable), "거절했으면 goose 표도 남기지 않는다")
 	})
 }
