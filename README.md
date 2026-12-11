@@ -13,7 +13,7 @@ Kukie API 서버([durokukie/kukie-server](https://github.com/durokukie/kukie-ser
 2. **같은 Postgres 스키마.** kukie-server 의 Flyway 마이그레이션(지금 V1~V40)을 그대로 옮겨 왔다. 같은 DB 에 붙어도 된다.
    넘겨받는 방법은 [docs/db-migrations.md](docs/db-migrations.md).
 
-환경변수 이름도 Kotlin 서버와 같다(`SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST`, `SERVER_PORT` …). 로그인은 `JWT_SECRET`(32바이트 이상, Kotlin 과 같은 값이면 서로의 토큰을 읽는다), `AUTH_COOKIE_SECURE`, `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` 을 쓴다. 클러스터는 `KUKIE_CREDENTIAL_KEY`(자격 정보 암호화, Kotlin 과 같은 값)와 `CLUSTER_ALLOW_LOCAL` 을 쓴다. Kotlin 은 dev·local 프로필 YAML 에서 `allow-local` 을 켜므로, dev 에 띄울 때는 `CLUSTER_ALLOW_LOCAL=true` 를 따로 줘야 한다. 같은 시크릿을 붙여도 뜬다.
+환경변수 이름도 Kotlin 서버와 같다(`SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST`, `SERVER_PORT` …). 로그인은 `JWT_SECRET`(32바이트 이상, Kotlin 과 같은 값이면 서로의 토큰을 읽는다), `AUTH_COOKIE_SECURE`, `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` 을 쓴다. 클러스터는 `KUKIE_CREDENTIAL_KEY`(자격 정보 암호화, Kotlin 과 같은 값)와 `CLUSTER_ALLOW_LOCAL` 을 쓴다. Kotlin 은 dev·local 프로필 YAML 에서 `allow-local` 을 켜므로, dev 에 띄울 때는 `CLUSTER_ALLOW_LOCAL=true` 를 따로 줘야 한다. 같은 까닭으로 `WEB_APP_URL`(OIDC 발급자 주소의 기본값)도 dev·prod 에서는 따로 준다. 같은 시크릿을 붙여도 뜬다.
 
 ## 스택
 
@@ -44,6 +44,7 @@ internal/auth      로그인: JWT, 쿠키, 리프레시 세션(Redis), GitHub OA
 internal/user      회원 (/users/me)
 internal/team      팀·멤버·초대, 팀 역할 검사(Guard), 주간 보고서 일정
 internal/inbox     받은 초대함·알림
+internal/oidc      Kukie OIDC 발급자: 서명 키, discovery·JWKS, AWS 역할용 토큰
 internal/cluster   클러스터 등록(kubeconfig)·읽기·바꾸기·삭제, 자격 정보 암호화, API 서버 주소 검사
 internal/jsontime  Kotlin LocalDateTime·LocalTime 과 같은 JSON 시간
 internal/activity  활성 사용자 기록 (Redis HyperLogLog)
@@ -97,7 +98,7 @@ Spring Actuator 와 같은 주소·모양이다. 쿠버네티스 probe(kukie-man
 2. **GitHub 로그인** — GitHub 분 끝. JWT·쿠키·리프레시 세션을 Kotlin 과 같게. `POST /auth/oauth/github`, `POST /auth/refresh`, `DELETE /auth/logout`, `GET /users/me`. 이메일·Google·handoff 는 아직
 3. **팀 · 멤버 · 초대 · 초대함** — 끝. `/teams` 15개, `/inbox` 2개. 초대 메일 발송은 아직 (로그만)
 4. **클러스터 목록** — 끝.
-5. **클러스터 연결** ← 지금. kubeconfig 등록·바꾸기 끝 (자격 정보 AES-GCM 은 Kotlin 과 같은 모양). 다음은 setup·EKS(Kukie OIDC)·OKE
+5. **클러스터 연결** ← 지금. kubeconfig 등록·바꾸기, Kukie OIDC 발급자(discovery·JWKS·토큰) 끝. 다음은 EKS(STS·access entry)·OKE·setup
 6. 나머지 도메인 (대화·실행, Action Plan, 보고서, GitOps, 호스팅, 서빙 …)
 7. dev 에서 Kotlin 서버와 나란히 띄워 비교
 8. 갈아 끼우기

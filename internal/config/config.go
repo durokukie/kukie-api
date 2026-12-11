@@ -83,6 +83,14 @@ type Cluster struct {
 	CredentialKey string
 	// AllowLocal 이 true 면 사설·로컬 주소 클러스터도 받는다 (CLUSTER_ALLOW_LOCAL). Kotlin 은 dev·local 프로필에서 켠다.
 	AllowLocal bool
+
+	// OIDCIssuerBase 는 Kukie OIDC 발급자 주소의 앞부분이다 (KUKIE_OIDC_ISSUER_BASE_URL, 기본 <WEB_APP_URL>/oidc).
+	// 고객 템플릿 v7 은 https://durokukie.com/oidc/… 과 https://dev.durokukie.com/oidc/… 만 받는다.
+	OIDCIssuerBase string
+	// OIDCSigningKey 는 PKCS#8 PEM 개인 키다 (KUKIE_OIDC_SIGNING_KEY). 비면 임시 키 (로컬·테스트 전용).
+	OIDCSigningKey string
+	// OIDCAdditionalPublicKeys 는 키 교체 중 JWKS 에 함께 낼 X.509 PEM 공개 키들이다 (KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS).
+	OIDCAdditionalPublicKeys string
 }
 
 // Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
@@ -183,6 +191,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 
 	cfg.Cluster.CredentialKey = getenv("KUKIE_CREDENTIAL_KEY")
+	// web-app.url 은 Kotlin 프로필 YAML 에 있다(prod https://durokukie.com, dev https://dev.durokukie.com, local http://localhost:5173)
+	webApp := strings.TrimRight(env("WEB_APP_URL", "http://localhost:5173"), "/")
+	cfg.Cluster.OIDCIssuerBase = env("KUKIE_OIDC_ISSUER_BASE_URL", webApp+"/oidc")
+	cfg.Cluster.OIDCSigningKey = getenv("KUKIE_OIDC_SIGNING_KEY")
+	cfg.Cluster.OIDCAdditionalPublicKeys = getenv("KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS")
 	if cfg.Cluster.AllowLocal, err = strconv.ParseBool(env("CLUSTER_ALLOW_LOCAL", "false")); err != nil {
 		errs = append(errs, fmt.Errorf("CLUSTER_ALLOW_LOCAL: %w", err))
 	}

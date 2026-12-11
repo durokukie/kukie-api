@@ -3,6 +3,7 @@ package app
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +15,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/config"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/inbox"
+	"github.com/durokukie/kukie-api/internal/oidc"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
 	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
@@ -25,6 +27,7 @@ type App struct {
 	API    huma.API
 	Health *httpapi.Health
 	GitHub *auth.GitHub
+	OIDC   *oidc.Issuer
 }
 
 // New 는 의존성을 손으로 이어 붙인다(수동 의존성 주입). 화살표를 따라가면 무엇이 어디로 가는지 다 보인다.
@@ -33,6 +36,15 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	if err != nil {
 		return nil, err
 	}
+	oidcKeys := oidc.Ephemeral()
+	if cfg.Cluster.OIDCSigningKey != "" {
+		if oidcKeys, err = oidc.ParseKeys(cfg.Cluster.OIDCSigningKey, cfg.Cluster.OIDCAdditionalPublicKeys); err != nil {
+			return nil, err
+		}
+	} else {
+		logger.Warn("OIDC 서명 키가 없어 임시 키를 만듭니다. 재시작하면 바뀌므로 배포한 곳에서는 KUKIE_OIDC_SIGNING_KEY 를 넣어야 합니다")
+	}
+	issuer := oidc.NewIssuer(cfg.Cluster.OIDCIssuerBase, oidcKeys, 5*time.Minute)
 	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
@@ -51,8 +63,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			user.NewHandler(pool, cfg.Features, authn),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
+			issuer,
 			cluster.NewHandler(cluster.NewService(pool, logger, cipher, cluster.NewAddressChecker(cfg.Cluster.AllowLocal)), authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github}, nil
+	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer}, nil
 }

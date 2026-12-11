@@ -103,6 +103,45 @@ components:
       required:
         - count
       type: object
+    Discovery:
+      additionalProperties: false
+      properties:
+        claims_supported:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        id_token_signing_alg_values_supported:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        issuer:
+          type: string
+        jwks_uri:
+          type: string
+        response_types_supported:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        subject_types_supported:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - issuer
+        - jwks_uri
+        - response_types_supported
+        - subject_types_supported
+        - id_token_signing_alg_values_supported
+        - claims_supported
+      type: object
     Error:
       additionalProperties: false
       properties:
@@ -222,6 +261,45 @@ components:
       required:
         - id
         - name
+      type: object
+    JWK:
+      additionalProperties: false
+      properties:
+        alg:
+          type: string
+        crv:
+          type: string
+        e:
+          type: string
+        kid:
+          type: string
+        kty:
+          type: string
+        "n":
+          type: string
+        use:
+          type: string
+        x:
+          type: string
+        "y":
+          type: string
+      required:
+        - kty
+        - alg
+        - use
+        - kid
+      type: object
+    JWKS:
+      additionalProperties: false
+      properties:
+        keys:
+          items:
+            $ref: "#/components/schemas/JWK"
+          type:
+            - array
+            - "null"
+      required:
+        - keys
       type: object
     NotificationResponse:
       additionalProperties: false
@@ -980,6 +1058,66 @@ paths:
       summary: 알림 읽음 표시. 다시 읽어도 처음 읽은 시각을 유지한다
       tags:
         - inbox
+  /oidc/{issuerTeamId}/.well-known/openid-configuration:
+    get:
+      operationId: oidc-discovery
+      parameters:
+        - in: path
+          name: issuerTeamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discovery"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: AWS STS 가 토큰 서명을 확인하러 오는 discovery. 인증 없음
+      tags:
+        - oidc
+  /oidc/{issuerTeamId}/jwks.json:
+    get:
+      operationId: oidc-jwks
+      parameters:
+        - in: path
+          name: issuerTeamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JWKS"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 공개 키 묶음 (모든 팀이 같다). 인증 없음
+      tags:
+        - oidc
   /teams:
     get:
       operationId: get-my-teams
