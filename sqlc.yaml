@@ -1,0 +1,31 @@
+# sqlc: SQL 을 먼저 쓰고, 그 SQL 에 맞는 Go 함수·구조체를 만들어 받는다 (JPA 와 반대 방향).
+# 스키마는 goose 마이그레이션을 그대로 읽는다. 파일 이름이 00001_… 처럼 0 으로 채워져 있어 순서가 맞는다.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries
+    gen:
+      go:
+        package: store
+        out: internal/store
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          # timestamp(시간대 없음) 는 Kotlin 의 LocalDateTime 이다. Go 에서는 time.Time 으로 받는다.
+          - db_type: pg_catalog.timestamp
+            go_type: time.Time
+          - db_type: pg_catalog.timestamp
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
