@@ -26,6 +26,9 @@ type Config struct {
 	LogFormat string
 	// ShutdownTimeout 은 종료 신호를 받은 뒤 처리 중인 요청을 기다리는 시간이다 (SHUTDOWN_TIMEOUT, 기본 20s).
 	ShutdownTimeout time.Duration
+	// APIDocs 가 true 면 /openapi.json·/openapi.yaml·/docs 를 연다 (API_DOCS_ENABLED, 기본 false).
+	// Kotlin 서버처럼 dev·로컬에서만 켠다.
+	APIDocs bool
 
 	Database Database
 	Redis    Redis
@@ -79,6 +82,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.LogFormat = env("LOG_FORMAT", "json")
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Errorf("LOG_FORMAT 은 json 또는 text 입니다: %q", cfg.LogFormat))
+	}
+
+	cfg.APIDocs, err = strconv.ParseBool(env("API_DOCS_ENABLED", "false"))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("API_DOCS_ENABLED 는 true 또는 false 입니다: %w", err))
 	}
 
 	cfg.ShutdownTimeout, err = time.ParseDuration(env("SHUTDOWN_TIMEOUT", "20s"))

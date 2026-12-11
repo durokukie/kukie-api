@@ -1,0 +1,107 @@
+components:
+  schemas:
+    Error:
+      additionalProperties: false
+      properties:
+        code:
+          description: 오류 코드. 화면은 이 값으로 분기한다
+          examples:
+            - NOT_FOUND
+          type: string
+        message:
+          description: 사람이 읽는 설명
+          examples:
+            - 존재하지 않는 경로입니다.
+          type: string
+      required:
+        - code
+        - message
+      type: object
+    HealthBody:
+      additionalProperties: false
+      properties:
+        groups:
+          examples:
+            - - liveness
+              - readiness
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        status:
+          enum:
+            - UP
+            - DOWN
+            - OUT_OF_SERVICE
+          examples:
+            - UP
+          type: string
+      required:
+        - status
+      type: object
+info:
+  description: Kukie API 서버 (Go). 화면은 /api 아래로 부르고 Caddy 가 /api 를 뗀다.
+  title: Kukie API
+  version: 0.1.0
+openapi: 3.1.0
+paths:
+  /actuator/health:
+    get:
+      operationId: health
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Postgres·Redis 상태 (하나라도 실패하면 503 DOWN)
+      tags:
+        - actuator
+  /actuator/health/liveness:
+    get:
+      operationId: health-liveness
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 쿠버네티스 liveness probe
+      tags:
+        - actuator
+  /actuator/health/readiness:
+    get:
+      operationId: health-readiness
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 쿠버네티스 readiness probe (종료 중이면 503)
+      tags:
+        - actuator
+servers:
+  - url: /api
