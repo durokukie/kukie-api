@@ -12,7 +12,9 @@ import (
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/config"
 	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/inbox"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
+	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
 )
 
@@ -32,6 +34,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	github := auth.NewGitHub(cfg.Auth.GitHubClientID, cfg.Auth.GitHubClientSecret)
 	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger))
 	authSvc := auth.NewService(pool, tokens, sessions, github)
+	teamSvc := team.NewService(pool, team.NewLinkCodec(cfg.Auth.JWTSecret), team.LogMailer{Logger: logger})
 
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
 	e, api := httpapi.New(httpapi.Deps{
@@ -41,6 +44,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		Modules: []httpapi.Module{
 			auth.NewHandler(authSvc, cookies, authn),
 			user.NewHandler(pool, cfg.Features, authn),
+			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
+			inbox.NewHandler(pool, authn),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github}

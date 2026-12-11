@@ -42,6 +42,9 @@ internal/app       부품 조립 (서버와 통합 시험이 같이 씀)
 internal/apperr    공통 오류 타입 {code, message}
 internal/auth      로그인: JWT, 쿠키, 리프레시 세션(Redis), GitHub OAuth, 인증 미들웨어
 internal/user      회원 (/users/me)
+internal/team      팀·멤버·초대, 팀 역할 검사(Guard), 주간 보고서 일정
+internal/inbox     받은 초대함·알림
+internal/jsontime  Kotlin LocalDateTime·LocalTime 과 같은 JSON 시간
 internal/activity  활성 사용자 기록 (Redis HyperLogLog)
 internal/httpapi  Echo + Huma 조립: 미들웨어, 오류 모양, /actuator/health, 도메인별 경로 목록(routes.go)
 internal/migrate  goose + Flyway 넘겨받기
@@ -90,8 +93,8 @@ Spring Actuator 와 같은 주소·모양이다. 쿠버네티스 probe(kukie-man
 ## 로드맵
 
 1. **뼈대** — 끝. 설정, 로그, 정상 종료, health, Postgres·Redis, sqlc·goose, 멀티 아키텍처 이미지, CI, Huma
-2. **GitHub 로그인** ← 지금. JWT·쿠키·리프레시 세션을 Kotlin 과 같게. `POST /auth/oauth/github`, `POST /auth/refresh`, `DELETE /auth/logout`, `GET /users/me`. 이메일·Google·handoff 는 아직
-3. 팀 · 멤버 · 초대 (+ 초대함)
+2. **GitHub 로그인** — GitHub 분 끝. JWT·쿠키·리프레시 세션을 Kotlin 과 같게. `POST /auth/oauth/github`, `POST /auth/refresh`, `DELETE /auth/logout`, `GET /users/me`. 이메일·Google·handoff 는 아직
+3. **팀 · 멤버 · 초대 · 초대함** ← 지금. `/teams` 15개, `/inbox` 2개. 초대 메일 발송은 아직 (로그만)
 4. 클러스터 목록
 5. 클러스터 연결: kubeconfig → EKS(Kukie OIDC) → OKE
 6. 나머지 도메인 (대화·실행, Action Plan, 보고서, GitOps, 호스팅, 서빙 …)

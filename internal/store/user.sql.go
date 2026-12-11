@@ -114,6 +114,41 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (TblUser, error
 	return i, err
 }
 
+const getUsersByIDs = `-- name: GetUsersByIDs :many
+select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where id = any($1::uuid[])
+`
+
+func (q *Queries) GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]TblUser, error) {
+	rows, err := q.db.Query(ctx, getUsersByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblUser{}
+	for rows.Next() {
+		var i TblUser
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.Password,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AvatarUrl,
+			&i.GithubID,
+			&i.GithubLogin,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockUserByID = `-- name: LockUserByID :one
 select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where id = $1 for update
 `
