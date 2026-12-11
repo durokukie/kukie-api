@@ -1,0 +1,18 @@
+# 로컬 개발용 Postgres·Redis. kukie-server 의 docker-compose.yaml 과 같은 이미지·계정·포트다.
+# 그래서 두 서버를 번갈아 띄워도 같은 로컬 DB 를 본다 (단, 둘을 동시에 띄우면 포트 8080 이 겹친다).
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: kukie
+      POSTGRES_USER: kukie
+      POSTGRES_PASSWORD: kukie
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./.data/postgres:/var/lib/postgresql
+
+  redis:
+    image: redis:8
+    ports:
+      - "6379:6379"

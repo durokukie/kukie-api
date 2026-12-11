@@ -1,3 +1,90 @@
 # kukie-api
 
-Kukie API 서버를 Go로 다시 짠다. 자세한 설명은 뼈대 PR에서 채운다.
+Kukie API 서버([durokukie/kukie-server](https://github.com/durokukie/kukie-server), Kotlin·Spring Boot)를 **Go 로 다시 짜는** 저장소다.
+배우려고 시작했고, 다 옮기면 지금 서버와 갈아 끼울 수 있게 만든다.
+
+## 두 가지 약속
+
+갈아 끼울 수 있으려면 바깥에서 보기에 똑같아야 한다.
+
+1. **같은 HTTP API.** 기준은 [kukie-electron `docs/api-spec.md`](https://github.com/durokukie/kukie-electron/blob/develop/docs/api-spec.md)다.
+   주소, JSON 모양(서버는 camelCase), 오류 `{"code","message"}`, 쿠키 이름(`__Host-` 접두사 쿠키 등)을 그대로 맞춘다.
+   화면은 Caddy 를 거쳐 부르고 Caddy 가 `/api` 를 떼므로, 이 서버는 `/teams` 처럼 앞에 `/api` 가 없는 경로를 받는다.
+2. **같은 Postgres 스키마.** kukie-server 의 Flyway V1~V39 를 그대로 옮겨 왔다. 같은 DB 에 붙어도 된다.
+   넘겨받는 방법은 [docs/db-migrations.md](docs/db-migrations.md).
+
+환경변수 이름도 Kotlin 서버와 같다(`SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST`, `SERVER_PORT` …). 같은 시크릿을 붙여도 뜬다.
+
+## 스택
+
+| Spring 에서 | 여기서 |
+| -- | -- |
+| Spring MVC | [Echo v5](https://echo.labstack.com) |
+| Bean Validation | go-playground/validator (2단계부터) |
+| JPA | [sqlc](https://sqlc.dev) — SQL 을 쓰면 Go 코드가 생긴다 (`db/queries` → `internal/store`) |
+| Flyway | [goose](https://github.com/pressly/goose) — Flyway 이력을 넘겨받는다 |
+| HikariCP | pgx (`pgxpool`) |
+| Spring Data Redis | go-redis |
+| Spring Security · JWT | golang-jwt + Echo 미들웨어 (2단계) |
+| 쿠버네티스 · 클라우드 | client-go, AWS SDK v2, OCI Go SDK (4·5단계) |
+| Logback | `log/slog` (표준 라이브러리) |
+| JUnit · Testcontainers | `testing` + testify, testcontainers-go |
+
+## 폴더
+
+```
+cmd/server        서버 main
+cmd/migrate       스키마 올리기 main (한 번 돌고 끝남)
+internal/config   환경변수 → 설정
+internal/httpapi  Echo 조립: 미들웨어, 오류 모양, /actuator/health, 도메인별 경로 목록(routes.go)
+internal/migrate  goose + Flyway 넘겨받기
+internal/platform Postgres·Redis 연결
+internal/store    sqlc 가 만든 코드 (손으로 고치지 않음)
+db/migrations     스키마 (Flyway V1~V39 사본 + 앞으로의 goose 파일)
+db/queries        sqlc 가 읽는 SQL
+```
+
+`internal/` 아래 패키지는 이 모듈 밖에서 import 할 수 없다(Go 가 막아 준다). 도메인을 옮길 때마다 `internal/<도메인>` 을 만들고 `routes.go` 의 목록에 붙인다.
+
+## 로컬에서 돌리기
+
+필요한 것: Go 1.27+, Docker(맥은 colima 도 됨), `brew install sqlc golangci-lint`.
+
+```bash
+cp .env.example .env   # 로그를 읽기 쉬운 text 로
+make up                # Postgres 18 · Redis 8 (kukie-server 컴포즈와 같은 계정·포트)
+make migrate           # 빈 DB 에 스키마 39 개를 올린다
+make run               # http://localhost:8080
+curl localhost:8080/actuator/health   # {"status":"UP","groups":["liveness","readiness"]}
+```
+
+| 명령 | 하는 일 |
+| -- | -- |
+| `make test` | 빠른 테스트 (컨테이너 시험 제외) |
+| `make test-all` | Postgres 컨테이너 시험까지 |
+| `make lint` / `make fmt` | golangci-lint |
+| `make sqlc` | `db/queries` 를 고친 뒤 코드 다시 만들기 |
+| `make image` | 지금 기계 아키텍처로 이미지 (amd64·arm64 는 CI 가 확인) |
+
+## health
+
+Spring Actuator 와 같은 주소·모양이다. 쿠버네티스 probe(kukie-manifest `base/member/deployment.yaml`)를 그대로 쓸 수 있다.
+
+| 주소 | 보는 것 | 응답 |
+| -- | -- | -- |
+| `/actuator/health` | Postgres · Redis | `200 {"status":"UP","groups":["liveness","readiness"]}`, 하나라도 실패하면 `503 DOWN` |
+| `/actuator/health/liveness` | 프로세스 | `200 {"status":"UP"}` |
+| `/actuator/health/readiness` | 종료 중인지 | `200 UP`, 종료 신호 뒤 `503 OUT_OF_SERVICE` |
+
+## 로드맵
+
+1. **뼈대** ← 지금. 설정, 로그, 정상 종료, health, Postgres·Redis, sqlc·goose, 멀티 아키텍처 이미지, CI
+2. GitHub 로그인 + 지금 화면과 호환되는 JWT 쿠키
+3. 팀 · 멤버 · 초대 (+ 초대함)
+4. 클러스터 목록
+5. 클러스터 연결: kubeconfig → EKS(Kukie OIDC) → OKE
+6. 나머지 도메인 (대화·실행, Action Plan, 보고서, GitOps, 호스팅, 서빙 …)
+7. dev 에서 Kotlin 서버와 나란히 띄워 비교
+8. 갈아 끼우기
+
+계획과 진행 기록은 Linear 「Kukie Server Go」 프로젝트의 문서에 적는다.
