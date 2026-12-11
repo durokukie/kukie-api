@@ -68,3 +68,29 @@ func requireNotLastAdmin(ctx context.Context, q *store.Queries, teamID uuid.UUID
 	}
 	return nil
 }
+
+// RequireMember 는 그 팀 구성원인지 본다 (Kotlin teamMembershipRepository.existsByTeamIdAndUserId).
+// 다른 도메인(클러스터 등)이 팀을 가진 자원의 권한을 볼 때 쓴다.
+func RequireMember(ctx context.Context, q *store.Queries, teamID, userID uuid.UUID) (Role, error) {
+	m, err := q.GetMembership(ctx, store.GetMembershipParams{TeamID: teamID, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotTeamMember
+	}
+	if err != nil {
+		return "", err
+	}
+	return Role(m.Role), nil
+}
+
+// RequireAdmin 은 그 팀 관리자인지 본다 (Kotlin ClusterPermission.requireTeamAdmin).
+// 구성원이 아니면 NOT_TEAM_MEMBER, 관리자가 아니면 NOT_TEAM_ADMIN.
+func RequireAdmin(ctx context.Context, q *store.Queries, teamID, userID uuid.UUID) error {
+	role, err := RequireMember(ctx, q, teamID, userID)
+	if err != nil {
+		return err
+	}
+	if role != RoleAdmin {
+		return ErrNotTeamAdmin
+	}
+	return nil
+}

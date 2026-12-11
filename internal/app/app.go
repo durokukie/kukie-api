@@ -10,6 +10,7 @@ import (
 
 	"github.com/durokukie/kukie-api/internal/activity"
 	"github.com/durokukie/kukie-api/internal/auth"
+	"github.com/durokukie/kukie-api/internal/cluster"
 	"github.com/durokukie/kukie-api/internal/config"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/inbox"
@@ -46,6 +47,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			user.NewHandler(pool, cfg.Features, authn),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
+			cluster.NewHandler(cluster.NewService(pool, logger), authn),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github}
