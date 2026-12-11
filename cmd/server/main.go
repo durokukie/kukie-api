@@ -53,7 +53,7 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
-	e := httpapi.New(httpapi.Deps{Logger: logger, Health: health})
+	e, _ := httpapi.New(httpapi.Deps{Logger: logger, Health: health, APIDocs: cfg.APIDocs})
 
 	// 종료 신호가 오면 readiness 를 먼저 내린다. 그 뒤 Echo 가 처리 중인 요청을 ShutdownTimeout 까지 기다린다.
 	go func() {

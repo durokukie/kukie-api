@@ -1,17 +1,18 @@
 package httpapi
 
-import "github.com/labstack/echo/v5"
+import "github.com/danielgtaylor/huma/v2"
 
 // domain 은 Kotlin 서버의 패키지 하나(com.duro.kukie.<name>)에 해당하는 경로 묶음이다.
 //
 // 경로는 Caddy 가 /api 를 뗀 뒤의 모양이다 (화면은 /api/teams 를 부르고 서버는 /teams 를 받는다).
 // 아직 옮기지 않은 도메인은 register 가 nil 이고, 그 경로는 Kotlin 서버처럼 404 NOT_FOUND 를 준다.
 // 도메인을 옮길 때 internal/<name> 패키지를 만들고 register 에 그 패키지의 Register 를 넣는다.
+// Register 는 huma.Register 로 작업을 올린다. 그러면 그 경로가 OpenAPI 문서에도 저절로 들어간다.
 type domain struct {
 	name     string
 	paths    []string
 	stage    string
-	register func(e *echo.Echo, d Deps)
+	register func(api huma.API, d Deps)
 }
 
 // domains 는 로드맵 순서다. README 의 「로드맵」과 같이 고친다.
@@ -31,10 +32,10 @@ var domains = []domain{
 	{name: "llmmodel", paths: []string{"/internal/llm-model"}, stage: "6. 나머지 도메인"},
 }
 
-func registerDomains(e *echo.Echo, d Deps) {
+func registerDomains(api huma.API, d Deps) {
 	for _, dom := range domains {
 		if dom.register != nil {
-			dom.register(e, d)
+			dom.register(api, d)
 		}
 	}
 }
