@@ -87,9 +87,10 @@ func ServingScenario() []Step {
 		{Name: "게이트웨이: 커넥터 목록 (직전 자격 포함)", As: "gateway", Method: "POST", Path: "/internal/serving-gateway/connector-bindings"},
 
 		// 초대
+		{Name: "초대: 앞뒤 공백 (@Email 에 걸린다)", As: "admin", Method: "POST", Path: c("/invitations"), Body: `{"email":" carol@example.com "}`},
 		{Name: "초대: 이메일 아님", As: "admin", Method: "POST", Path: c("/invitations"), Body: `{"email":"carol"}`},
 		{Name: "초대: 팀원은 403", As: "bob", Method: "POST", Path: c("/invitations"), Body: `{"email":"carol@example.com"}`},
-		{Name: "초대 (대문자·공백은 맞춘다)", As: "admin", Method: "POST", Path: c("/invitations"), Body: `{"email":" Carol@Example.com "}`, Save: map[string]string{"acc": "id"}},
+		{Name: "초대 (대문자는 맞춘다)", As: "admin", Method: "POST", Path: c("/invitations"), Body: `{"email":"Carol@Example.COM"}`, Save: map[string]string{"acc": "id"}},
 		{Name: "초대: 이미 초대함", As: "admin", Method: "POST", Path: c("/invitations"), Body: `{"email":"carol@example.com"}`},
 		{Name: "초대 bob", As: "admin", Method: "POST", Path: c("/invitations"), Body: `{"email":"bob@example.com"}`, Save: map[string]string{"accBob": "id"}},
 		{Name: "내 초대 (carol)", As: "carol", Method: "GET", Path: "/serving/invitations"},

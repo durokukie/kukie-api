@@ -118,7 +118,7 @@ func TestServingAccess(t *testing.T) {
 	assert.Equal(t, 404, e.do("GET", e.path("/accesses"), "", e.dave...).Code)
 
 	// 초대는 이메일 대소문자를 정규화한다
-	rec = e.do("POST", e.path("/invitations"), `{"email":" Carol@Example.COM "}`, e.admin...)
+	rec = e.do("POST", e.path("/invitations"), `{"email":"Carol@Example.COM"}`, e.admin...)
 	require.Equal(t, 201, rec.Code, rec.Body.String())
 	access := decode[map[string]any](t, rec)
 	assert.Equal(t, "carol@example.com", access["email"])

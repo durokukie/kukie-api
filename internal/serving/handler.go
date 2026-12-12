@@ -348,7 +348,7 @@ func (h *Handler) issueCredential(ctx context.Context, in *credentialInput) (*cr
 	}
 	res, err := h.svc.IssueCredential(ctx, id[0], userID, list)
 	if err != nil {
-		return nil, err
+		return nil, noStore(err)
 	}
 	return &credentialOutput{CacheControl: "no-store", Body: res}, nil
 }
@@ -579,3 +579,8 @@ func (q UsageQuery) dates() (from, to *time.Time, err error) {
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// noStore 는 오류에도 Cache-Control: no-store 를 붙인다. Kotlin 은 본문 검사 뒤 서비스를 부르기 전에 이 헤더를 둔다.
+func noStore(err error) error {
+	return huma.ErrorWithHeaders(err, http.Header{"Cache-Control": {"no-store"}})
+}

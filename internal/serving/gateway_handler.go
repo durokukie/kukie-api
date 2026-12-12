@@ -64,12 +64,18 @@ func (h *GatewayHandler) Register(api huma.API) {
 
 func (h *GatewayHandler) bindings(ctx context.Context, _ *struct{}) (*bindingsOutput, error) {
 	res, err := h.svc.Bindings(ctx)
-	return &bindingsOutput{CacheControl: "no-store", Body: res}, err
+	if err != nil {
+		return nil, noStore(err)
+	}
+	return &bindingsOutput{CacheControl: "no-store", Body: res}, nil
 }
 
 func (h *GatewayHandler) snapshot(ctx context.Context, _ *struct{}) (*snapshotOutput, error) {
 	res, err := h.svc.KeySnapshot(ctx)
-	return &snapshotOutput{CacheControl: "no-store", Body: res}, err
+	if err != nil {
+		return nil, noStore(err)
+	}
+	return &snapshotOutput{CacheControl: "no-store", Body: res}, nil
 }
 
 var tokenSHA256Pattern = regexp.MustCompile(`[0-9a-f]{64}`)
@@ -106,7 +112,7 @@ func (h *GatewayHandler) renew(ctx context.Context, in *rawInput) (*renewOutput,
 	}
 	res, err := h.svc.RenewCredential(ctx, *body.ClusterID, *body.TokenSHA256)
 	if err != nil {
-		return nil, err
+		return nil, noStore(err)
 	}
 	return &renewOutput{CacheControl: "no-store", Body: res}, nil
 }
