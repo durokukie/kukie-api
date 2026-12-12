@@ -1,0 +1,69 @@
+name: compare
+
+# Kotlin 서버(durokukie/kukie-server)와 Go 서버를 각자 빈 DB 로 띄우고 같은 요청을 보내 응답을 비교한다.
+# 결과 표는 잡 요약(Summary)에 나오고, 두 서버 로그는 artifact 로 남는다.
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      kotlin_ref:
+        description: 비교할 kukie-server 의 브랜치·태그·커밋
+        default: develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: durokukie/kukie-server
+          ref: ${{ inputs.kotlin_ref || 'develop' }}
+          path: kotlin
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: kotlin/**/*.gradle*
+      - name: Kotlin jar
+        working-directory: kotlin
+        run: ./gradlew bootJar --no-daemon -x test
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Go 서버
+        run: go build -o bin/server ./cmd/server
+      - name: 비교
+        run: >-
+          go run ./cmd/compare
+          -kotlin-jar kotlin/build/libs/app.jar
+          -go-bin bin/server
+          -report "$GITHUB_STEP_SUMMARY"
+          -logs compare-logs
+      - name: 서버 로그
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: compare-logs
+          path: compare-logs/

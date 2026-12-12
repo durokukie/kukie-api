@@ -1,0 +1,202 @@
+package compare
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/durokukie/kukie-api/internal/testsupport"
+)
+
+// Target 은 비교할 서버 하나와 그 서버만 쓰는 DB·가짜 GitHub 이다.
+type Target struct {
+	Name   string
+	URL    string
+	DB     *pgxpool.Pool
+	GitHub *testsupport.FakeGitHub
+	Tokens map[string]string // 회원 이름 → access token
+	Vars   map[string]string // 앞 단계 응답에서 꺼낸 값
+
+	norm *Normalizer
+}
+
+// Step 은 요청 하나다. Hook 이 있으면 요청 대신 그것을 부른다 (DB 에 바로 넣기, 가짜 GitHub 설정 등).
+type Step struct {
+	Name   string
+	As     string // 회원 이름. "agent" 면 내부 토큰만, "agent:<회원>" 이면 내부 토큰과 그 회원 토큰. 비면 인증 없이
+	Method string
+	Path   string            // {{var}} 를 Vars 로 채운다
+	Body   string            // 같음
+	Save   map[string]string // var → 응답 JSON 경로 (a.b.0.c)
+	Hook   func(ctx context.Context, t *Target) error
+	// Known 은 알고 받아들인 차이의 까닭이다. 있으면 달라도 실패로 세지 않는다.
+	Known string
+}
+
+// Response 는 비교에 쓰는 응답이다 (정규화한 뒤).
+type Response struct {
+	Status      int
+	ContentType string
+	Headers     map[string]string
+	Body        any
+}
+
+// Result 는 단계 하나의 비교 결과다.
+type Result struct {
+	Step             Step
+	Kotlin, Go       Response
+	Differences      []string
+	KotlinErr, GoErr error
+}
+
+// Failed 는 받아들이지 않은 차이가 있는지다.
+func (r Result) Failed() bool {
+	return r.Step.Known == "" && (len(r.Differences) > 0 || r.KotlinErr != nil || r.GoErr != nil)
+}
+
+// InternalToken 은 두 서버에 똑같이 준 에이전트 토큰이다.
+var InternalToken = "compare-agent-token"
+
+var client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
+
+func (t *Target) fill(s string) string {
+	for k, v := range t.Vars {
+		s = strings.ReplaceAll(s, "{{"+k+"}}", v)
+	}
+	return s
+}
+
+// Do 는 단계를 이 서버에 보낸다.
+func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
+	if s.Hook != nil {
+		return Response{}, s.Hook(ctx, t)
+	}
+	if strings.Contains(t.fill(s.Path), "{{") {
+		return Response{}, fmt.Errorf("채우지 못한 값: %s", t.fill(s.Path))
+	}
+	var body io.Reader
+	if s.Body != "" {
+		body = strings.NewReader(t.fill(s.Body))
+	}
+	req, err := http.NewRequestWithContext(ctx, s.Method, t.URL+t.fill(s.Path), body)
+	if err != nil {
+		return Response{}, err
+	}
+	if s.Body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	user := s.As
+	if rest, ok := strings.CutPrefix(user, "agent"); ok {
+		req.Header.Set("X-Kukie-Internal-Token", InternalToken)
+		user = strings.TrimPrefix(rest, ":")
+	}
+	if user == "bad-token" {
+		req.Header.Set("Authorization", "Bearer not.a.jwt")
+		user = ""
+	}
+	if user != "" {
+		token, ok := t.Tokens[user]
+		if !ok {
+			return Response{}, fmt.Errorf("모르는 회원 %q", user)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return Response{}, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		return Response{}, err
+	}
+	out := Response{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Headers: map[string]string{}}
+	for _, h := range []string{"Location", "Content-Disposition", "Cache-Control"} {
+		if v := res.Header.Get(h); v != "" {
+			out.Headers[h] = t.norm.String(v)
+		}
+	}
+	var decoded any
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if json.Unmarshal(raw, &decoded) != nil {
+			decoded = string(raw) // JSON 이 아니면 글자 그대로 (Markdown 등)
+		}
+	}
+	for name, path := range s.Save {
+		if v, ok := lookup(decoded, path); ok {
+			t.Vars[name] = fmt.Sprint(v)
+		}
+	}
+	if location := res.Header.Get("Location"); location != "" {
+		t.Vars["location"] = location
+	}
+	out.Body = t.norm.Value(decoded)
+	return out, nil
+}
+
+// lookup 은 a.b.0.c 경로의 값이다.
+func lookup(v any, path string) (any, bool) {
+	for _, part := range strings.Split(path, ".") {
+		switch t := v.(type) {
+		case map[string]any:
+			var ok bool
+			if v, ok = t[part]; !ok {
+				return nil, false
+			}
+		case []any:
+			i, err := strconv.Atoi(part)
+			if err != nil || i < 0 || i >= len(t) {
+				return nil, false
+			}
+			v = t[i]
+		default:
+			return nil, false
+		}
+	}
+	if f, ok := v.(float64); ok && f == float64(int64(f)) {
+		return int64(f), true
+	}
+	return v, true
+}
+
+// Run 은 단계마다 Kotlin 다음 Go 로 보내고 비교한다. 두 서버의 상태가 같은 순서로 쌓인다.
+func Run(ctx context.Context, kotlin, golang *Target, steps []Step, fixed map[string]string) []Result {
+	kotlin.norm, golang.norm = NewNormalizer(fixed), NewNormalizer(fixed)
+	results := make([]Result, 0, len(steps))
+	for _, s := range steps {
+		r := Result{Step: s}
+		r.Kotlin, r.KotlinErr = kotlin.Do(ctx, s)
+		r.Go, r.GoErr = golang.Do(ctx, s)
+		if s.Hook == nil && r.KotlinErr == nil && r.GoErr == nil {
+			r.Differences = Diff(
+				map[string]any{"status": float64(r.Kotlin.Status), "contentType": mediaType(r.Kotlin.ContentType), "headers": anyMap(r.Kotlin.Headers), "body": r.Kotlin.Body},
+				map[string]any{"status": float64(r.Go.Status), "contentType": mediaType(r.Go.ContentType), "headers": anyMap(r.Go.Headers), "body": r.Go.Body},
+			)
+		}
+		results = append(results, r)
+	}
+	return results
+}
+
+// mediaType 은 Content-Type 을 비교할 모양으로 맞춘다 (charset 표기 차이 "; charset=UTF-8" 과 ";charset=UTF-8" 는 같다).
+func mediaType(ct string) string {
+	return strings.ToLower(strings.ReplaceAll(ct, " ", ""))
+}
+
+func anyMap(m map[string]string) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
