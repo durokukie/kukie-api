@@ -153,6 +153,6 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			report.NewHandler(report.NewService(pool, rdb.Client, reports), authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer,
+	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer, OCI: ociGateway,
 		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger)}, nil
 }
