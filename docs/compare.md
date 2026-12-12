@@ -130,6 +130,13 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 18회차 — 2026-12-12, PR #42 (모델 띄우기·대화)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48973186984) (Kotlin `develop` 7ad9171). **같음 443, 알고 받아들인 차이 1(계획서 YAML 따옴표), 다름 0.**
+
+- EKS `prod` 의 API 서버를 서버마다 따로 둔 가짜 Kubernetes 로 바꿨다. 두 서버가 같은 ServedModel·Job 을 보면 한쪽이 "이미 있음" 을 받는다. 그래서 EKS 클러스터의 주소·CA·지문은 `<fake-eks-kubernetes>`·`<fake-eks-ca>`·`<eks-fingerprint>` 로 바꿔 비교한다.
+- 같았던 것: 모델 시작 검사(gpus `2.0`·`"2"` 거절 포함)와 만든 ServedModel 본문, 시작한 모델 즐겨찾기, 연장·측정의 annotation 패치(resourceVersion 포함), 대화 검사·1MiB 413, 대화 SSE 본문(`:keep-alive`, `event:delta`·`event:done`, 숫자 빼고)과 모델이 받은 vLLM 요청, 중지.
+
 ### 17회차 — 2026-12-12, PR #39 (GPU 노드 그룹·사전 검사·모델 후보)
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48972417705) (Kotlin `develop` 7ad9171). **같음 401, 알고 받아들인 차이 1(계획서 YAML 따옴표), 다름 0.**
