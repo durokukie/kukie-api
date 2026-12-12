@@ -39,6 +39,8 @@ type Config struct {
 	Internal  Internal
 	GitHubApp GitHubApp
 	Hosting   Hosting
+	// Serving 은 서빙 중계·커넥터 자격 설정이다 (Kotlin serving.*).
+	Serving Serving
 	// HuggingFace 는 모델 후보 갱신이 부른다.
 	HuggingFace HuggingFace
 
@@ -229,6 +231,21 @@ type Hosting struct {
 
 // Enabled 는 Kotlin HostingProperties.enabled 다.
 func (h Hosting) Enabled() bool { return h.StateBucket != "" && h.CommandsQueueURL != "" }
+
+// Serving 은 Kotlin ServingRelayProperties·ServingPortalProperties·ConnectorCredentialProperties 다. 이름은 Spring 이 붙이는 환경변수 그대로다.
+type Serving struct {
+	// AllowedHosts 는 카운터로 받을 호스트다 (SERVING_RELAY_ALLOWEDHOSTS, 쉼표로 나눔, 기본 없음).
+	AllowedHosts []string
+	// 동시 중계 수: 서버 전체 (SERVING_RELAY_MAXCONNECTIONS, 32), 키 하나 (SERVING_RELAY_MAXCONNECTIONSPERKEY, 4)
+	MaxConnections, MaxConnectionsPerKey int
+	// 초 단위 상한: 연결 (SERVING_RELAY_CONNECTSECONDS, 5), 무응답 (SERVING_RELAY_IDLESECONDS, 30), 전체 (SERVING_RELAY_TOTALSECONDS, 300)
+	ConnectSeconds, IdleSeconds, TotalSeconds int64
+	// PublicAPIBaseURL 은 화면에 보여 줄 API 주소다 (SERVING_PORTAL_PUBLICAPIBASEURL). 비면 null.
+	PublicAPIBaseURL string
+	// 커넥터 자격 수명 (KUKIE_CONNECTOR_CREDENTIAL_LIFETIME, 24h, 24시간 이하), 회전 뒤 겹침 (KUKIE_CONNECTOR_CREDENTIAL_OVERLAP, 30m, 수명보다 짧게),
+	// 최소 갱신 간격 (KUKIE_CONNECTOR_RENEW_MIN_INTERVAL, 30s, 겹침보다 짧게)
+	CredentialLifetime, CredentialOverlap, RenewMinInterval time.Duration
+}
 
 // Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
 type Features struct {
@@ -450,6 +467,42 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	// 다른 환경의 App 을 설치하게 하면 push 가 그 환경의 배포기로 간다 (Kotlin 은 서버가 뜨지 않는다)
 	if cfg.Hosting.Enabled() && cfg.Hosting.GitHubApp == "" {
 		errs = append(errs, errors.New("HOSTING_GITHUB_APP must be set when hosting is enabled"))
+	}
+
+	cfg.Serving = Serving{PublicAPIBaseURL: env("SERVING_PORTAL_PUBLICAPIBASEURL", "")}
+	for _, h := range strings.Split(env("SERVING_RELAY_ALLOWEDHOSTS", ""), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			cfg.Serving.AllowedHosts = append(cfg.Serving.AllowedHosts, h)
+		}
+	}
+	for _, v := range []struct {
+		key string
+		def int64
+		to  func(int64)
+	}{
+		{"SERVING_RELAY_MAXCONNECTIONS", 32, func(n int64) { cfg.Serving.MaxConnections = int(n) }},
+		{"SERVING_RELAY_MAXCONNECTIONSPERKEY", 4, func(n int64) { cfg.Serving.MaxConnectionsPerKey = int(n) }},
+		{"SERVING_RELAY_CONNECTSECONDS", 5, func(n int64) { cfg.Serving.ConnectSeconds = n }},
+		{"SERVING_RELAY_IDLESECONDS", 30, func(n int64) { cfg.Serving.IdleSeconds = n }},
+		{"SERVING_RELAY_TOTALSECONDS", 300, func(n int64) { cfg.Serving.TotalSeconds = n }},
+	} {
+		n, err := strconv.ParseInt(env(v.key, strconv.FormatInt(v.def, 10)), 10, 32)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("%s 는 1 이상이어야 합니다: %q", v.key, getenv(v.key)))
+		}
+		v.to(n)
+	}
+	if cfg.Serving.CredentialLifetime, err = springDuration(env("KUKIE_CONNECTOR_CREDENTIAL_LIFETIME", "24h")); err != nil ||
+		cfg.Serving.CredentialLifetime <= 0 || cfg.Serving.CredentialLifetime > 24*time.Hour {
+		errs = append(errs, errors.New("KUKIE_CONNECTOR_CREDENTIAL_LIFETIME 는 0 보다 길고 24시간 이하여야 합니다"))
+	}
+	if cfg.Serving.CredentialOverlap, err = springDuration(env("KUKIE_CONNECTOR_CREDENTIAL_OVERLAP", "30m")); err != nil ||
+		cfg.Serving.CredentialOverlap <= 0 || cfg.Serving.CredentialOverlap >= cfg.Serving.CredentialLifetime {
+		errs = append(errs, errors.New("KUKIE_CONNECTOR_CREDENTIAL_OVERLAP 는 0 보다 길고 수명보다 짧아야 합니다"))
+	}
+	if cfg.Serving.RenewMinInterval, err = springDuration(env("KUKIE_CONNECTOR_RENEW_MIN_INTERVAL", "30s")); err != nil ||
+		cfg.Serving.RenewMinInterval < 0 || cfg.Serving.RenewMinInterval >= cfg.Serving.CredentialOverlap {
+		errs = append(errs, errors.New("KUKIE_CONNECTOR_RENEW_MIN_INTERVAL 은 음수가 아니고 겹침보다 짧아야 합니다"))
 	}
 
 	cfg.Features = Features{

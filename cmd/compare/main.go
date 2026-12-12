@@ -191,6 +191,9 @@ func run() error {
 		// AI 키는 없다: 보고서는 가짜 오픈소스 모델만 정리한다
 		"OSS_LLM_MODEL=compare-model", "OSS_LLM_API_KEY=compare-llm-key", "ANTHROPIC_API_KEY=", "OPENAI_API_KEY=",
 		"HUGGINGFACE_APIURL=" + hf.APIURL(), "HF_TOKEN=",
+		// 서빙: 게이트웨이 토큰과 카운터로 받을 호스트
+		"KUKIE_GATEWAY_INTERNAL_TOKEN=" + compare.GatewayToken, "SERVING_RELAY_ALLOWEDHOSTS=" + compare.ServingAllowedHosts,
+		"SERVING_PORTAL_PUBLICAPIBASEURL=https://api.compare.invalid/serving/v1",
 	}
 	kotlinCmd := exec.CommandContext(ctx, "java", "-jar", *kotlinJar,
 		"--server.port="+kotlinPort, "--spring.profiles.active=local", "--report.scheduler-enabled=false",

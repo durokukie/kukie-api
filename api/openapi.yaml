@@ -103,6 +103,107 @@ components:
       required:
         - token
       type: object
+    AccessPage:
+      additionalProperties: false
+      properties:
+        content:
+          items:
+            $ref: "#/components/schemas/AccessResponse"
+          type:
+            - array
+            - "null"
+        page:
+          format: int64
+          type: integer
+        size:
+          format: int64
+          type: integer
+        totalElements:
+          format: int64
+          type: integer
+        totalPages:
+          format: int64
+          type: integer
+      required:
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      type: object
+    AccessResponse:
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+        invitationExpiresAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        status:
+          enum:
+            - PENDING
+            - ACTIVE
+            - DECLINED
+            - REVOKED
+            - EXPIRED
+          type: string
+        userId:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - email
+        - userId
+        - status
+        - invitationExpiresAt
+      type: object
+    Binding:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        previousExpiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        previousTokenSha256:
+          type:
+            - string
+            - "null"
+        tokenSha256:
+          type: string
+      required:
+        - clusterId
+        - tokenSha256
+        - expiresAt
+        - previousTokenSha256
+        - previousExpiresAt
+      type: object
+    Bindings:
+      additionalProperties: false
+      properties:
+        bindings:
+          items:
+            $ref: "#/components/schemas/Binding"
+          type:
+            - array
+            - "null"
+      required:
+        - bindings
+      type: object
     CandidateResponse:
       additionalProperties: false
       properties:
@@ -720,6 +821,21 @@ components:
         - model
         - storageGi
       type: object
+    CredentialInputBody:
+      additionalProperties: true
+      properties:
+        models:
+          description: 1~100개, 이름은 1~200자 [A-Za-z0-9][A-Za-z0-9._/-]*
+          items:
+            type:
+              - string
+              - "null"
+          type:
+            - array
+            - "null"
+      required:
+        - models
+      type: object
     DecisionInputBody:
       additionalProperties: true
       properties:
@@ -970,6 +1086,27 @@ components:
           type: string
       required:
         - email
+      type: object
+    EndpointInputBody:
+      additionalProperties: true
+      properties:
+        baseUrl:
+          description: https://<허용한 호스트>/v1
+          type: string
+        models:
+          description: 1~100개
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        serviceToken:
+          description: 카운터가 받는 Bearer 토큰 (보이는 ASCII)
+          type: string
+      required:
+        - baseUrl
+        - serviceToken
+        - models
       type: object
     Error:
       additionalProperties: false
@@ -1914,6 +2051,62 @@ components:
         - invitations
         - notifications
       type: object
+    InfoResponse:
+      additionalProperties: false
+      properties:
+        apiBaseUrl:
+          type:
+            - string
+            - "null"
+        configured:
+          type: boolean
+        connectionMode:
+          enum:
+            - UNCONFIGURED
+            - HTTPS_COUNTER
+            - CONNECTOR
+          type: string
+        connectionStatus:
+          enum:
+            - UNKNOWN
+            - EXPIRED
+            - OFFLINE
+            - CONNECTED
+          type: string
+        limits:
+          $ref: "#/components/schemas/Limits"
+        modelStatusValidForSeconds:
+          format: int64
+          type: integer
+        modelStatuses:
+          items:
+            $ref: "#/components/schemas/ModelStatus"
+          type:
+            - array
+            - "null"
+        models:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        modelsCheckedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+      required:
+        - configured
+        - apiBaseUrl
+        - models
+        - limits
+        - connectionMode
+        - connectionStatus
+        - modelsCheckedAt
+        - modelStatuses
+        - modelStatusValidForSeconds
+      type: object
     InstallLink:
       additionalProperties: false
       properties:
@@ -1984,6 +2177,29 @@ components:
         - runs
         - closedPlans
       type: object
+    Invitation:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        clusterName:
+          type: string
+        expiresAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        providerName:
+          type: string
+      required:
+        - id
+        - clusterId
+        - clusterName
+        - providerName
+        - expiresAt
+      type: object
     InvitationResponse:
       additionalProperties: false
       properties:
@@ -2016,6 +2232,14 @@ components:
       properties:
         email:
           description: 이메일 (255자 이하)
+          type: string
+      required:
+        - email
+      type: object
+    InviteInputBody1:
+      additionalProperties: true
+      properties:
+        email:
           type: string
       required:
         - email
@@ -2062,6 +2286,21 @@ components:
       required:
         - accessLevel
       type: object
+    IssueKeyInputBody:
+      additionalProperties: true
+      properties:
+        expiresInDays:
+          description: 1~365 (기본 90)
+          format: int32
+          type:
+            - integer
+            - "null"
+        name:
+          description: 1~80자
+          type: string
+      required:
+        - name
+      type: object
     IssueOCIInputBody:
       additionalProperties: true
       properties:
@@ -2099,6 +2338,39 @@ components:
       required:
         - teamId
         - accessLevel
+      type: object
+    IssuedCredential:
+      additionalProperties: false
+      properties:
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        models:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        token:
+          type: string
+      required:
+        - token
+        - expiresAt
+        - models
+      type: object
+    IssuedKey:
+      additionalProperties: false
+      properties:
+        key:
+          $ref: "#/components/schemas/KeyResponse"
+        token:
+          type: string
+      required:
+        - key
+        - token
       type: object
     JWK:
       additionalProperties: false
@@ -2146,6 +2418,122 @@ components:
           description: 서비스 종료일(closesOn)에 앱과 데이터가 지워진다는 안내에 동의했는지. true 여야 신청됩니다
           type: boolean
       type: object
+    KeyPage:
+      additionalProperties: false
+      properties:
+        content:
+          items:
+            $ref: "#/components/schemas/KeyResponse"
+          type:
+            - array
+            - "null"
+        page:
+          format: int64
+          type: integer
+        size:
+          format: int64
+          type: integer
+        totalElements:
+          format: int64
+          type: integer
+        totalPages:
+          format: int64
+          type: integer
+      required:
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      type: object
+    KeyResponse:
+      additionalProperties: false
+      properties:
+        accessId:
+          type: string
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        expiresAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+        revokedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+      required:
+        - id
+        - accessId
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - revokedAt
+      type: object
+    KeySnapshot:
+      additionalProperties: false
+      properties:
+        clusterModels:
+          additionalProperties:
+            items:
+              type: string
+            type:
+              - array
+              - "null"
+          type: object
+        keys:
+          items:
+            $ref: "#/components/schemas/SnapshotKey"
+          type:
+            - array
+            - "null"
+      required:
+        - keys
+        - clusterModels
+      type: object
+    Limits:
+      additionalProperties: false
+      properties:
+        concurrentPerKeyPerInstance:
+          format: int64
+          type: integer
+        defaultExpiryDays:
+          format: int64
+          type: integer
+        idleSeconds:
+          format: int64
+          type: integer
+        maxExpiryDays:
+          format: int64
+          type: integer
+        maxKeys:
+          format: int64
+          type: integer
+        tokenBudgetSupported:
+          type: boolean
+        totalSeconds:
+          format: int64
+          type: integer
+      required:
+        - concurrentPerKeyPerInstance
+        - totalSeconds
+        - idleSeconds
+        - maxKeys
+        - defaultExpiryDays
+        - maxExpiryDays
+        - tokenBudgetSupported
+      type: object
     LinkInputBody:
       additionalProperties: true
       properties:
@@ -2191,6 +2579,29 @@ components:
       required:
         - message
       type: object
+    ModelAccess:
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        id:
+          type: string
+      required:
+        - id
+        - enabled
+      type: object
+    ModelAccessInputBody:
+      additionalProperties: true
+      properties:
+        enabled:
+          type:
+            - boolean
+            - "null"
+        model:
+          type: string
+      required:
+        - model
+      type: object
     ModelResponse:
       additionalProperties: false
       properties:
@@ -2219,6 +2630,41 @@ components:
         - model
         - source
         - ossApiKeySet
+      type: object
+    ModelStatus:
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        id:
+          type: string
+        state:
+          enum:
+            - AVAILABLE
+            - UNAVAILABLE
+            - UNKNOWN
+          type: string
+      required:
+        - id
+        - state
+        - enabled
+      type: object
+    MyCluster:
+      additionalProperties: false
+      properties:
+        accessId:
+          type: string
+        clusterId:
+          type: string
+        clusterName:
+          type: string
+        providerName:
+          type: string
+      required:
+        - accessId
+        - clusterId
+        - clusterName
+        - providerName
       type: object
     NodeGroupInputBody:
       additionalProperties: true
@@ -2510,6 +2956,116 @@ components:
       required:
         - interrupted
       type: object
+    OverviewResponse:
+      additionalProperties: false
+      properties:
+        asOf:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        from:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        hourly:
+          items:
+            $ref: "#/components/schemas/UsageHour"
+          type:
+            - array
+            - "null"
+        model:
+          type:
+            - string
+            - "null"
+        models:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        recent:
+          items:
+            $ref: "#/components/schemas/UsageRecent"
+          type:
+            - array
+            - "null"
+        rejectedByReason:
+          items:
+            $ref: "#/components/schemas/RejectionCount"
+          type:
+            - array
+            - "null"
+        totals:
+          $ref: "#/components/schemas/OverviewTotals"
+      required:
+        - asOf
+        - from
+        - model
+        - models
+        - totals
+        - rejectedByReason
+        - hourly
+        - recent
+      type: object
+    OverviewTotals:
+      additionalProperties: false
+      properties:
+        completed:
+          format: int64
+          type: integer
+        durationP50Ms:
+          format: int64
+          type:
+            - integer
+            - "null"
+        durationP95Ms:
+          format: int64
+          type:
+            - integer
+            - "null"
+        failed:
+          format: int64
+          type: integer
+        inProgress:
+          format: int64
+          type: integer
+        inputTokens:
+          format: int64
+          type: integer
+        outputTokens:
+          format: int64
+          type: integer
+        rejected:
+          format: int64
+          type: integer
+        requests:
+          format: int64
+          type: integer
+        ttfbP50Ms:
+          format: int64
+          type:
+            - integer
+            - "null"
+        ttfbP95Ms:
+          format: int64
+          type:
+            - integer
+            - "null"
+      required:
+        - requests
+        - completed
+        - failed
+        - inProgress
+        - rejected
+        - durationP50Ms
+        - durationP95Ms
+        - ttfbP50Ms
+        - ttfbP95Ms
+        - inputTokens
+        - outputTokens
+      type: object
     PasswordInputBody:
       additionalProperties: true
       properties:
@@ -2711,6 +3267,18 @@ components:
         - namespace
         - name
       type: object
+    RejectionCount:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        reason:
+          type: string
+      required:
+        - reason
+        - count
+      type: object
     RenameConversationInputBody:
       additionalProperties: true
       properties:
@@ -2719,6 +3287,21 @@ components:
           type: string
       required:
         - title
+      type: object
+    RenewedCredential:
+      additionalProperties: false
+      properties:
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        token:
+          type: string
+      required:
+        - token
+        - expiresAt
       type: object
     RepoLinkStateInputBody:
       additionalProperties: true
@@ -3271,6 +3854,27 @@ components:
         - reason
         - at
       type: object
+    SnapshotKey:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        keyId:
+          type: string
+        tokenSha256:
+          type: string
+      required:
+        - tokenSha256
+        - keyId
+        - clusterId
+        - expiresAt
+      type: object
     StartAWSInputBody:
       additionalProperties: true
       properties:
@@ -3815,6 +4419,191 @@ components:
       required:
         - run
         - closedPlans
+      type: object
+    UsageGroup:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        totals:
+          $ref: "#/components/schemas/UsageTotals"
+      required:
+        - id
+        - totals
+      type: object
+    UsageHour:
+      additionalProperties: false
+      properties:
+        failed:
+          format: int64
+          type: integer
+        hour:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        rejected:
+          format: int64
+          type: integer
+        requests:
+          format: int64
+          type: integer
+        ttfbP95Ms:
+          format: int64
+          type:
+            - integer
+            - "null"
+      required:
+        - hour
+        - requests
+        - failed
+        - rejected
+        - ttfbP95Ms
+      type: object
+    UsageRecent:
+      additionalProperties: false
+      properties:
+        durationMs:
+          format: int64
+          type:
+            - integer
+            - "null"
+        inputTokens:
+          format: int64
+          type:
+            - integer
+            - "null"
+        model:
+          type:
+            - string
+            - "null"
+        outcome:
+          type: string
+        outputTokens:
+          format: int64
+          type:
+            - integer
+            - "null"
+        startedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        status:
+          format: int32
+          type:
+            - integer
+            - "null"
+        ttfbMs:
+          format: int64
+          type:
+            - integer
+            - "null"
+        userEmail:
+          type: string
+      required:
+        - startedAt
+        - model
+        - outcome
+        - status
+        - durationMs
+        - ttfbMs
+        - inputTokens
+        - outputTokens
+        - userEmail
+      type: object
+    UsageResponse:
+      additionalProperties: false
+      properties:
+        asOf:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        byKey:
+          items:
+            $ref: "#/components/schemas/UsageGroup"
+          type:
+            - array
+            - "null"
+        byModel:
+          items:
+            $ref: "#/components/schemas/UsageGroup"
+          type:
+            - array
+            - "null"
+        byUser:
+          items:
+            $ref: "#/components/schemas/UsageGroup"
+          type:
+            - array
+            - "null"
+        daily:
+          items:
+            $ref: "#/components/schemas/UsageGroup"
+          type:
+            - array
+            - "null"
+        from:
+          format: date
+          type: string
+        lastRecordedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        retentionDays:
+          format: int64
+          type: integer
+        to:
+          format: date
+          type: string
+        totals:
+          $ref: "#/components/schemas/UsageTotals"
+      required:
+        - from
+        - to
+        - asOf
+        - lastRecordedAt
+        - retentionDays
+        - totals
+        - daily
+        - byKey
+        - byModel
+        - byUser
+      type: object
+    UsageTotals:
+      additionalProperties: false
+      properties:
+        completed:
+          format: int64
+          type: integer
+        failed:
+          format: int64
+          type: integer
+        inProgress:
+          format: int64
+          type: integer
+        inputTokens:
+          format: int64
+          type: integer
+        missingUsage:
+          format: int64
+          type: integer
+        outputTokens:
+          format: int64
+          type: integer
+        requests:
+          format: int64
+          type: integer
+      required:
+        - requests
+        - completed
+        - failed
+        - inProgress
+        - inputTokens
+        - outputTokens
+        - missingUsage
       type: object
     UserResponse:
       additionalProperties: false
@@ -5865,6 +6654,411 @@ paths:
       summary: 레포 연결 끊기 (팀 관리자)
       tags:
         - gitops
+  /clusters/{clusterId}/serving/accesses:
+    get:
+      operationId: list-serving-accesses
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessPage"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 초대·권한 목록 (최근 것부터)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/accesses/{accessId}:
+    delete:
+      operationId: revoke-serving-access
+      parameters:
+        - in: path
+          name: accessId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 초대·권한 거두기 (PENDING·ACTIVE 만)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/accesses/{accessId}/keys:
+    get:
+      operationId: list-serving-access-keys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyPage"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 관리자가 보는 권한의 API 키
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/accesses/{accessId}/keys/{keyId}:
+    delete:
+      operationId: revoke-serving-access-key
+      parameters:
+        - in: path
+          name: keyId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 관리자가 API 키 폐기
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/connector-credential:
+    delete:
+      operationId: revoke-connector-credential
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 커넥터 자격 바로 만료
+      tags:
+        - serving
+    post:
+      operationId: issue-connector-credential
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedCredential"
+          description: Created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 커넥터 자격 새로 받기 (token 은 이때만 보인다)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/endpoint:
+    delete:
+      operationId: delete-serving-endpoint
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 카운터 주소 지우기
+      tags:
+        - serving
+    get:
+      operationId: get-serving-endpoint
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 저장한 카운터 주소와 모델 (없으면 빈 본문)
+      tags:
+        - serving
+    put:
+      operationId: put-serving-endpoint
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EndpointInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 고객 카운터 주소·서비스 토큰·모델 저장 (팀 관리자, 허용한 공개 HTTPS 호스트만)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/info:
+    get:
+      operationId: get-serving-info
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InfoResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 관리자가 보는 서빙 상태 (끈 모델 포함)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/invitations:
+    post:
+      operationId: invite-serving-user
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteInputBody1"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessResponse"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 이메일로 API 이용 초대 (7일)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/model-access:
+    get:
+      operationId: get-serving-model-access
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/ModelAccess"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 커넥터 모델과 공개 여부
+      tags:
+        - serving
+    patch:
+      operationId: set-serving-model-access
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelAccessInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 커넥터 모델 하나 켜기·끄기
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/usage:
+    get:
+      operationId: get-serving-usage
+      parameters:
+        - description: 주면 그 사용자 것만
+          explode: false
+          in: query
+          name: user
+          schema:
+            description: 주면 그 사용자 것만
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 클러스터 사용량 (날짜·키·모델·사용자별)
+      tags:
+        - serving
+  /clusters/{clusterId}/serving/usage/overview:
+    get:
+      operationId: get-serving-usage-overview
+      parameters:
+        - description: 주면 사용량·거절을 그 모델로 좁힌다
+          explode: false
+          in: query
+          name: model
+          schema:
+            description: 주면 사용량·거절을 그 모델로 좁힌다
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OverviewResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 최근 24시간 요약 (시간별·거절 사유·최근 20건)
+      tags:
+        - serving
   /clusters/{clusterId}/setup:
     get:
       operationId: get-cluster-setup
@@ -8029,6 +9223,129 @@ paths:
       summary: 계획 만들기 (새로 만들면 201, 같은 toolCallId 면 200)
       tags:
         - internal
+  /internal/serving-gateway/connector-bindings:
+    post:
+      operationId: gateway-connector-bindings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bindings"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 만료 전 커넥터 자격 (겹침 기간의 직전 자격 포함)
+      tags:
+        - serving-gateway
+  /internal/serving-gateway/connector-credential/renew:
+    post:
+      operationId: gateway-renew-connector-credential
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenewedCredential"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 커넥터 자격 회전
+      tags:
+        - serving-gateway
+  /internal/serving-gateway/key-snapshot:
+    post:
+      operationId: gateway-key-snapshot
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeySnapshot"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 지금 쓸 수 있는 API 키와 클러스터별 모델
+      tags:
+        - serving-gateway
+  /internal/serving-gateway/model-status:
+    post:
+      operationId: gateway-model-status
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 커넥터가 본 모델 상태 (새 모델은 꺼진 채로 목록에 오른다)
+      tags:
+        - serving-gateway
+  /internal/serving-gateway/usage:
+    post:
+      operationId: gateway-usage
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 게이트웨이가 끝낸 요청과 거절 수 (500건씩)
+      tags:
+        - serving-gateway
   /oci/install/{code}/complete:
     post:
       description: 스크립트가 만든 테넌시 설정을 받아 Kukie 가 실제로 토큰을 맞바꾸고 OKE 목록을 읽어 본 뒤 저장한다. 아직 퍼지지 않아 거절되면 503 이라 스크립트의 curl 이 다시 부른다. 한 코드로 60번까지. 답과 오류는 셸이 읽을 한 줄 글(text/plain)이다.
@@ -8399,6 +9716,281 @@ paths:
       summary: 보고서 고치기 (읽을 수 있으면)
       tags:
         - report
+  /serving/accesses/{accessId}/info:
+    get:
+      operationId: get-my-serving-info
+      parameters:
+        - in: path
+          name: accessId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InfoResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 초대받은 사람이 보는 서빙 상태 (켠 모델만)
+      tags:
+        - serving
+  /serving/accesses/{accessId}/keys:
+    get:
+      operationId: list-my-serving-keys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyPage"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 API 키
+      tags:
+        - serving
+    post:
+      operationId: issue-my-serving-key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueKeyInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedKey"
+          description: Created
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: API 키 만들기 (token 은 이때만 보인다, 쓸 수 있는 키 5개까지)
+      tags:
+        - serving
+  /serving/accesses/{accessId}/keys/{keyId}:
+    delete:
+      operationId: revoke-my-serving-key
+      parameters:
+        - in: path
+          name: keyId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 API 키 폐기
+      tags:
+        - serving
+  /serving/accesses/{accessId}/usage:
+    get:
+      operationId: get-my-serving-usage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 사용량
+      tags:
+        - serving
+  /serving/clusters:
+    get:
+      operationId: list-my-serving-clusters
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/MyCluster"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내가 쓸 수 있는 클러스터
+      tags:
+        - serving
+  /serving/invitations:
+    get:
+      operationId: list-my-serving-invitations
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/Invitation"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 이메일로 온 초대
+      tags:
+        - serving
+  /serving/invitations/{accessId}/accept:
+    post:
+      operationId: accept-serving-invitation
+      parameters:
+        - in: path
+          name: accessId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 초대 받기
+      tags:
+        - serving
+  /serving/invitations/{accessId}/decline:
+    post:
+      operationId: decline-serving-invitation
+      parameters:
+        - in: path
+          name: accessId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 초대 거절
+      tags:
+        - serving
+  /serving/v1/chat/completions:
+    post:
+      operationId: serving-chat-completions
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+            text/event-stream:
+              schema:
+                type: string
+          description: 카운터의 답 그대로 (stream 이면 SSE)
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 카운터로 옮기는 대화 (OpenAI /v1/chat/completions, 본문 1MiB 까지)
+      tags:
+        - serving
+  /serving/v1/models:
+    get:
+      operationId: serving-list-models
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+            text/event-stream:
+              schema:
+                type: string
+          description: 카운터의 답 그대로 (stream 이면 SSE)
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 이 키로 쓸 수 있는 모델 (OpenAI /v1/models)
+      tags:
+        - serving
   /teams:
     get:
       operationId: get-my-teams

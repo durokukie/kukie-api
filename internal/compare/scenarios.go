@@ -676,6 +676,9 @@ func Scenario() []Step {
 	add(HostingScenario()...)
 	add(HostingDeployScenario()...)
 
+	// 서빙 (serving.go). carol 이 탈퇴하기 전에 둔다
+	add(ServingScenario()...)
+
 	// 탈퇴. 뒤 단계(진짜 Prometheus)는 admin 만 쓰므로 carol 을 탈퇴시킨다
 	add(
 		Step{Name: "탈퇴: 로그인 안 함", Method: "DELETE", Path: "/users/me"},

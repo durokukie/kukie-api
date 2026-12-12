@@ -82,6 +82,7 @@ func run() error {
 	if cfg.ReportScheduler {
 		go a.ReportScheduler.Run(ctx)
 	}
+	go a.Serving.RunMaintenance(ctx)
 	defer a.Reports.Wait() // 만들던 보고서를 마치고 끈다 (멈추면 다른 서버의 스케줄러가 10분 뒤 다시 만든다)
 
 	sc := echo.StartConfig{
