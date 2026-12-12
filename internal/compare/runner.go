@@ -24,6 +24,8 @@ type Target struct {
 	GitHub *testsupport.FakeGitHub
 	Tokens map[string]string // 회원 이름 → access token
 	Vars   map[string]string // 앞 단계 응답에서 꺼낸 값
+	// Replace 는 서버마다 다른 글자를 같은 이름으로 바꾼다 (가짜 GitHub 주소 등)
+	Replace map[string]string
 
 	norm *Normalizer
 }
@@ -172,6 +174,7 @@ func lookup(v any, path string) (any, bool) {
 // Run 은 단계마다 Kotlin 다음 Go 로 보내고 비교한다. 두 서버의 상태가 같은 순서로 쌓인다.
 func Run(ctx context.Context, kotlin, golang *Target, steps []Step, fixed map[string]string) []Result {
 	kotlin.norm, golang.norm = NewNormalizer(fixed), NewNormalizer(fixed)
+	kotlin.norm.replace, golang.norm.replace = kotlin.Replace, golang.Replace
 	results := make([]Result, 0, len(steps))
 	for _, s := range steps {
 		r := Result{Step: s}

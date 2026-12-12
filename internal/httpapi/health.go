@@ -29,8 +29,13 @@ type HealthBody struct {
 //   - Body 는 JSON 본문이 된다
 type HealthOutput struct {
 	Status int
-	Body   HealthBody
+	// Spring Actuator 와 같은 미디어 타입 (Accept 가 없을 때 Spring 이 주는 값)
+	ContentType string `header:"Content-Type"`
+	Body        HealthBody
 }
+
+// actuatorJSON 은 Spring Boot Actuator v3 응답의 Content-Type 이다.
+const actuatorJSON = "application/vnd.spring-boot.actuator.v3+json"
 
 const (
 	statusUp           = "UP"
@@ -105,7 +110,7 @@ func (h *Health) aggregate(ctx context.Context, _ *struct{}) (*HealthOutput, err
 	}
 	wg.Wait()
 
-	out := &HealthOutput{Status: http.StatusOK, Body: HealthBody{Status: statusUp, Groups: []string{"liveness", "readiness"}}}
+	out := &HealthOutput{Status: http.StatusOK, ContentType: actuatorJSON, Body: HealthBody{Status: statusUp, Groups: []string{"liveness", "readiness"}}}
 	if failed.Load() {
 		out.Status = http.StatusServiceUnavailable
 		out.Body.Status = statusDown
@@ -114,12 +119,12 @@ func (h *Health) aggregate(ctx context.Context, _ *struct{}) (*HealthOutput, err
 }
 
 func (h *Health) liveness(_ context.Context, _ *struct{}) (*HealthOutput, error) {
-	return &HealthOutput{Status: http.StatusOK, Body: HealthBody{Status: statusUp}}, nil
+	return &HealthOutput{Status: http.StatusOK, ContentType: actuatorJSON, Body: HealthBody{Status: statusUp}}, nil
 }
 
 func (h *Health) readiness(_ context.Context, _ *struct{}) (*HealthOutput, error) {
 	if h.shuttingDown.Load() {
-		return &HealthOutput{Status: http.StatusServiceUnavailable, Body: HealthBody{Status: statusOutOfService}}, nil
+		return &HealthOutput{Status: http.StatusServiceUnavailable, ContentType: actuatorJSON, Body: HealthBody{Status: statusOutOfService}}, nil
 	}
-	return &HealthOutput{Status: http.StatusOK, Body: HealthBody{Status: statusUp}}, nil
+	return &HealthOutput{Status: http.StatusOK, ContentType: actuatorJSON, Body: HealthBody{Status: statusUp}}, nil
 }

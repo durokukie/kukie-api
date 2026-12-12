@@ -12,6 +12,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/apperr"
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // Handler 는 화면이 쓰는 /conversations 경로 묶음이다.
@@ -35,7 +36,7 @@ type createConversationInput struct {
 		_         struct{} `json:"-" additionalProperties:"true"`
 		ClusterID *string  `json:"clusterId,omitempty" nullable:"true" format:"uuid" doc:"대화가 쓸 클러스터. 없으면 400 CLUSTER_REQUIRED"`
 		TeamID    *string  `json:"teamId,omitempty" nullable:"true" format:"uuid" doc:"보내면 클러스터의 팀과 같아야 한다"`
-		Title     *string  `json:"title,omitempty" nullable:"true" maxLength:"200" doc:"비우면 「새 대화」"`
+		Title     *string  `json:"title,omitempty" nullable:"true" doc:"200자 이하. 비우면 「새 대화」"`
 		Shared    *bool    `json:"shared,omitempty" nullable:"true" doc:"true 면 팀이 함께 보는 대화. 기본은 나만 보는 대화"`
 		Namespace *string  `json:"namespace,omitempty" nullable:"true" doc:"비우면 클러스터에 등록한 namespace"`
 	}
@@ -132,6 +133,10 @@ func (h *Handler) create(ctx context.Context, in *createConversationInput) (*cre
 	if err != nil {
 		return nil, err
 	}
+	// Kotlin CreateChatRequest @Size(max = 200) (다듬기 전 값)
+	if err := validate.First(validate.SizePtr(in.Body.Title, 0, 200)); err != nil {
+		return nil, err
+	}
 	clusterID, err := parseOptional(in.Body.ClusterID)
 	if err != nil {
 		return nil, err
@@ -193,8 +198,8 @@ func (h *Handler) rename(ctx context.Context, in *renameConversationInput) (*con
 	}
 	// Kotlin 은 앞뒤 공백을 지운 값을 @NotBlank·@Size(max = 200) 로 본다.
 	title := strings.TrimSpace(in.Body.Title)
-	if title == "" || len([]rune(title)) > 200 {
-		return nil, apperr.BadRequest
+	if err := validate.First(validate.NotBlank(title), validate.Size(title, 0, 200)); err != nil {
+		return nil, err
 	}
 	out, err := h.svc.Rename(ctx, id, userID, title)
 	return &conversationOutput{Body: out}, err

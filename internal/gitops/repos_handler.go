@@ -11,6 +11,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/apperr"
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // ReposHandler 는 /clusters/{clusterId}/manifest-repos 와 에이전트용 /internal/clusters/{clusterId}/manifest-repos 다.
@@ -118,8 +119,8 @@ func (h *ReposHandler) connect(ctx context.Context, in *connectInput) (*connectO
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(in.Body.URL) == "" {
-		return nil, apperr.BadRequest
+	if err := validate.First(validate.NotBlank(in.Body.URL)); err != nil {
+		return nil, err
 	}
 	repo, err := ParseRepoName(in.Body.URL)
 	if err != nil {
@@ -166,8 +167,8 @@ func (h *ReposHandler) token(ctx context.Context, in *tokenInput) (*tokenOutput,
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(in.Body.Repository) == "" {
-		return nil, apperr.BadRequest
+	if err := validate.First(validate.NotBlank(in.Body.Repository)); err != nil {
+		return nil, err
 	}
 	repo, err := ParseRepoName(in.Body.Repository)
 	if err != nil {

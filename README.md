@@ -58,6 +58,8 @@ db/queries        sqlc 가 읽는 SQL
 
 핸들러 쓰는 규칙(Kotlin 과 같은 응답을 내려고 지키는 것)은 [docs/handlers.md](docs/handlers.md).
 
+무엇을 옮겼고 어디까지 확인했는지는 [docs/porting.md](docs/porting.md), Kotlin 서버와 응답을 직접 비교하는 잡은 [docs/compare.md](docs/compare.md).
+
 `internal/` 아래 패키지는 이 모듈 밖에서 import 할 수 없다(Go 가 막아 준다). 도메인을 옮길 때마다 `internal/<도메인>` 을 만들고 `routes.go` 의 목록에 붙인다.
 
 ## 로컬에서 돌리기

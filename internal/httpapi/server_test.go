@@ -72,7 +72,7 @@ func TestHealth(t *testing.T) {
 			assert.Equal(t, tt.wantCode, rec.Code)
 			// JSONEq 는 필드가 하나라도 더 있으면 실패한다 → Huma 의 "$schema" 가 끼지 않았는지도 본다
 			assert.JSONEq(t, tt.wantBody, rec.Body.String())
-			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			assert.Equal(t, "application/vnd.spring-boot.actuator.v3+json", rec.Header().Get("Content-Type"))
 		})
 	}
 }

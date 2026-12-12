@@ -1,0 +1,48 @@
+# 옮긴 범위와 확인한 정도
+
+Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지, 무엇으로 같은지 확인했는지, 아직 확인하지 않은 것은 무엇인지 적는다.
+도메인을 옮기거나 [응답 비교](compare.md)를 돌리면 이 문서를 고친다.
+
+확인한 정도는 세 단계로 적는다.
+
+| 표시 | 뜻 |
+| -- | -- |
+| **시험** | Kotlin 통합 시험의 경우를 Go 시험으로 옮겨 진짜 Postgres·Redis 에서 통과했다. 기대값은 Kotlin 코드를 읽고 적었다 |
+| **비교** | [응답 비교 잡](compare.md)에서 Kotlin 서버와 같은 요청을 보내 같은 응답이 나왔다. 결과는 [실행 기록](compare.md#실행-기록) |
+| **실제** | dev 에서 실제 화면·에이전트·외부 서비스와 붙여 보았다 (7단계) |
+
+## 도메인별
+
+| 도메인 | 경로 | PR | 시험 | 비교 | 실제 |
+| -- | -- | -- | -- | -- | -- |
+| 뼈대·health | `/actuator/health*` | #1, #2 | ✅ | 아래 결과 | ❌ |
+| 로그인 (GitHub) | `/auth/oauth/github`, `/auth/refresh`, `/auth/logout`, `/users/me` | #3 | ✅ (JWT·쿠키·Redis 세션 Lua 를 Kotlin 과 같게) | `/users/me` 만 | ❌ |
+| Flyway V40 | — | #4 | ✅ | 같은 스키마 위에서 돈다 | ❌ |
+| 팀·초대·초대함 | `/teams/**`, `/inbox/**` | #5 | ✅ | 아래 결과 | ❌ |
+| 클러스터 (kubeconfig) | `/clusters/**` | #6, #13 | ✅ (자격 정보 암호문을 JDK 로 만들어 Go 가 푸는 시험 포함) | 아래 결과 | ❌ |
+| Kukie OIDC | `/oidc/{teamId}/…` | #14 | ✅ (RFC 7638 kid 예시값) | discovery 만 | ❌ |
+| 대화 | `/conversations/**` | #15 | ✅ | 아래 결과 | ❌ |
+| 에이전트 내부 API | `/internal/conversations/**`, `/internal/runs/**` | #16 | ✅ | 아래 결과 | ❌ (kukie-agent 를 붙여 보지 않음) |
+| 작업 기록 | `/conversations/{id}/worklog(/markdown)` | #17 | ✅ (`WorklogMarkdownTest`, `ChatIntegrationTest` 작업내역 경우) | 아래 결과 | ❌ |
+| Action Plan | `/action-plans/**`, `/internal/runs/{id}/plans`, `/internal/plans/**` | #18, #19 | ✅ (`InternalActionPlanIntegrationTest` 19, `ActionPlanIntegrationTest` 6) | 아래 결과 | ❌ |
+| GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | 아래 결과 | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
+
+## 아직 옮기지 않은 것
+
+| 도메인 | 까닭 / 다음 |
+| -- | -- |
+| 로그인 나머지 (이메일·Google·handoff, SES 메일) | 2단계에서 GitHub 만 먼저 했다. 초대 메일은 지금 로그만 남긴다 |
+| EKS·OKE 연결, setup, 고객 클러스터 API 부르기(ClusterApi) | 실제 AWS·OCI 계정으로 확인할 방법을 정해야 한다 |
+| 보고서 (report) | Kotlin 코드를 읽었다. 스케줄러·AI 정리(Claude·OpenAI·오픈소스)·Prometheus 지표가 있어 가장 크다. Prometheus 는 ClusterApi 가 있어야 한다 |
+| 호스팅, 서빙, 모델 목록 | 아직 |
+
+## Kotlin 과 다르게 둔 것 (알고 있는 차이)
+
+| 무엇 | Kotlin | Go | 까닭 |
+| -- | -- | -- | -- |
+| 필수 설정이 없을 때 (`KUKIE_INTERNAL_TOKEN`, `GITHUB_APP_ID`·`PRIVATE_KEY`) | 서버가 뜨지 않는다 | 뜨고 경고를 남긴다. 그 기능만 401 / 502 | 로컬에서 일부 기능 없이 띄우기 쉽게. 바꿀 수 있다 |
+| Action Plan 계획서 `markdown` 의 YAML 글자 모양 | SnakeYAML: 작은따옴표, 80자에서 줄 접기 | yaml.v3: 큰따옴표, 접지 않음 | 칸 순서·값은 같다. 화면(`PlanDetailDialog`)은 이 원문을 그리지 않는다 |
+| 시간대 이름 대소문자 (`asia/seoul`) | 거절 | macOS 에서는 받는다 | Go `time.LoadLocation` 이 macOS 파일 시스템을 따른다. 배포 이미지(Linux)는 같다 |
+| 공백 지우기 | Kotlin `trim()` | `strings.TrimSpace` | U+001C~001F, U+0085 처리만 다르다 |
+
+검증 오류 `message` 는 1회차 비교에서 달랐던 것을 고쳤다 (Kotlin 은 Hibernate Validator 기본 문구, 예: `must not be blank`). 새로 찾은 차이는 [compare.md 의 결과](compare.md#실행-기록)에 적고, 받아들이기로 한 것만 이 표로 옮긴다.

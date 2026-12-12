@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 var (
@@ -32,8 +33,9 @@ var (
 // Normalizer 는 한 서버의 응답에서 매번 달라지는 값을 모양으로 바꾼다. 서버마다 하나씩 쓴다.
 // 서버가 만든 id 는 처음 나온 순서대로 <id1>, <id2> … 가 된다. 두 서버가 같은 순서로 만들면 같은 이름이 된다.
 type Normalizer struct {
-	names map[string]string // 소문자 uuid → 이름
-	next  int
+	names   map[string]string // 소문자 uuid → 이름
+	next    int
+	replace map[string]string
 }
 
 // NewNormalizer 를 만든다. fixed 는 두 서버에 똑같이 넣은 id(회원 등)와 그 이름이다.
@@ -68,6 +70,9 @@ func lower(s string) string {
 
 // String 은 글자 안의 id·시각·토큰을 바꾼다.
 func (n *Normalizer) String(s string) string {
+	for from, to := range n.replace {
+		s = strings.ReplaceAll(s, from, to)
+	}
 	s = jwtPattern.ReplaceAllString(s, "<jwt>")
 	s = uuidPattern.ReplaceAllStringFunc(s, n.id)
 	for _, p := range timePatterns {

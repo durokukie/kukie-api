@@ -1,0 +1,117 @@
+# Kotlin ↔ Go 응답 비교
+
+옮긴 API 가 Kotlin 서버와 **정말 같은 응답**을 내는지 직접 보는 장치다. Go 시험은 Kotlin 시험을 옮긴 것이라,
+Kotlin 동작을 잘못 읽었으면 코드와 시험이 함께 틀릴 수 있다. 이 장치는 그런 경우를 잡는다.
+
+- 코드: [`cmd/compare`](../cmd/compare/main.go)(두 서버 띄우기), [`internal/compare`](../internal/compare)(시나리오·정규화·비교·보고)
+- 잡: [`.github/workflows/compare.yml`](../.github/workflows/compare.yml) — PR 마다, 그리고 Actions 화면에서 손으로(`kotlin_ref` 를 골라)
+- 결과: 잡 요약(Summary)의 표. 두 서버 로그는 `compare-logs` artifact
+
+## 어떻게 도나
+
+```mermaid
+flowchart LR
+  subgraph GitHub Actions ubuntu-latest
+    PG[("Postgres 18<br/>kukie_kotlin · kukie_go")]
+    RD[("Redis 8<br/>DB 0 · DB 1")]
+    KJ["Kotlin 서버<br/>kukie-server develop 을 bootJar"] --> PG
+    KJ --> RD
+    GO["Go 서버<br/>go build ./cmd/server"] --> PG
+    GO --> RD
+    FK1["가짜 GitHub (Kotlin 용)"]
+    FK2["가짜 GitHub (Go 용)"]
+    KJ --> FK1
+    GO --> FK2
+    C["cmd/compare<br/>같은 시나리오를 차례로"] --> KJ
+    C --> GO
+  end
+```
+
+1. 빈 데이터베이스 둘(`kukie_kotlin`, `kukie_go`)을 만들고 Redis 번호 0·1 을 비운다. Kotlin 은 뜨면서 Flyway 로, Go 는 `migrate.Up`(goose)으로 같은 스키마를 만든다.
+2. 서버마다 [가짜 GitHub](../internal/testsupport/github.go)를 하나씩 띄운다. 두 서버가 같은 GitHub 상태를 보게 하려고 따로 둔다.
+3. 두 서버를 같은 값으로 띄운다: `JWT_SECRET`, `KUKIE_CREDENTIAL_KEY`, `KUKIE_INTERNAL_TOKEN`, GitHub App id·키, 로컬 프로필(쿠키 `Secure` 끔, 로컬 클러스터 주소 허용, `kukie-gitops-dev`), 보고서 스케줄러 끔.
+4. 회원 셋(`admin`, `bob`, `carol`)을 두 DB 에 **같은 id** 로 넣고, 같은 비밀값으로 access token 을 만든다 (Kotlin 은 access token 을 서명만 보므로 한 토큰이 두 서버에 통한다).
+5. [시나리오](../internal/compare/scenarios.go)의 단계마다 Kotlin 에 보내고 이어서 Go 에 보낸다. 앞 단계 응답의 id 를 꺼내 다음 단계 주소에 쓴다(`{{team}}` 등). 두 서버의 상태는 같은 순서로 쌓인다.
+6. 단계마다 **상태 코드, Content-Type, 주요 헤더(Location·Content-Disposition·Cache-Control), JSON 본문**을 비교한다.
+
+## 비교 전에 모양만 남기는 값 (정규화)
+
+두 서버가 만드는 값 중 매번 달라지는 것만 바꾼다. 나머지 글자·숫자·칸은 모두 같아야 한다.
+
+| 값 | 바꾼 모양 | 보는 것 |
+| -- | -- | -- |
+| 서버가 만든 UUID | `<id1>`, `<id2>` … (처음 나온 순서) | 같은 순서로 같은 대상을 가리키는지 |
+| 미리 넣은 회원 id | `<user:admin>` 등 | |
+| `2026-12-12T01:23:45.12Z` | `<instant>` | Jackson Instant 모양인지 |
+| `2026-12-12T01:23:45.123456` | `<datetime>` | 시간대 없는 LocalDateTime 모양인지 |
+| `…+00:00` | `<offset-datetime>` | |
+| `2026-12-12 14:08:33` (Markdown) | `<local-time>` | |
+| JWT (state 등) | `<jwt>` | |
+| `ghs_…` 설치 토큰 | `<github-token>` | |
+| 계획 code 의 분 `ap-261212-0524` | `ap-<minute>` | 뒤의 도구 이름은 그대로 비교 |
+| 32자리 16진수 nonce | `<nonce>` | |
+
+`Content-Type` 은 공백만 지우고 비교한다 (`text/markdown;charset=UTF-8` 과 `text/markdown; charset=UTF-8` 를 같게).
+JSON 객체의 키 순서는 보지 않는다.
+
+## 시나리오에 담은 것
+
+한 줄로 걷는 시나리오 하나다 (약 120 단계). 앞에서 만든 팀·클러스터·대화를 뒤에서 쓴다.
+
+| 묶음 | 단계 |
+| -- | -- |
+| 기본·오류 모양 | health, 없는 경로 404, 잘못된 메서드 405, 토큰 없음·망가진 토큰 401, `/users/me` |
+| 팀 | 만들기(정상·공백·51자·빈 본문·깨진 JSON), 목록, 남의 팀 403, uuid 아닌 경로, 초대(정상·중복·이메일 아님), 보낸 초대, 초대함, 수락·거절, 멤버, 이름·일정·역할 바꾸기, 역할 알림 |
+| 클러스터 | kubeconfig 등록(정상·같은 대상·kubeconfig 아님·팀원), 목록, 하나, 남의 것 404, 대화 수, 이름 바꾸기·바꿀 것 없음·이름 겹침 |
+| 대화 | 만들기(정상·공유·클러스터 없음·kube- namespace·팀 다름), 목록, 남의 private 404, 이름 바꾸기, 공유 대화 권한 |
+| 에이전트 | 내부 토큰 없음, 사용자 토큰 없음, 요청 시작·재시도·다른 내용·진행 중 새 요청·kind 틀림, requestId 찾기, 맥락(chat·approve), 진행 기록(메시지·응답·큰 숫자·첫 메시지 제목), 끊기 두 가지, 레포 연결 상태 |
+| Action Plan | 만들기·같은 호출, DRAFT 에서 start 409, 예행, 승인 요청, 다른 호출 승인 409, 승인(표기만 다른 같은 호출), 실행, 결과, run 의 계획, 화면 목록·상세, 없는 계획 |
+| 작업 기록 | JSON(Asia/Seoul), Markdown(Asia/Seoul, 모르는 시간대) |
+| GitOps | 상태 없음, 팀원 403, 설치 시작, state 없는 콜백, 설치 콜백, 같은 state 다시, state 없는 설정 변경, 상태, 다시 읽기, 레포 잇기(정상·같은 레포·GitHub 아님·앱 없음·팀원), 목록, 에이전트 목록·토큰, 이어지지 않은 레포 토큰, 끊기 |
+| OIDC | discovery, 없는 팀 |
+| 지우기 | 공유 대화 권한, 대화 지우기, 대화가 남은 클러스터 409, 대화와 함께 지우기, 팀원 내보내기, 팀 지우기, 지운 팀 |
+
+단계를 더하려면 `internal/compare/scenarios.go` 의 `Scenario()` 에 `Step` 을 넣는다. DB 에 바로 넣거나 가짜 GitHub 을 설정해야 하면 `Hook` 단계를 쓴다.
+
+## 결과 읽기
+
+- ✅ 같음, ❌ 다름(잡 실패), ⚠️ 알고 받아들인 차이(`Step.Known` 에 까닭)
+- 다른 단계는 표 아래에 경로별로 나온다. 예: `$.body.message: Kotlin "…", Go "…"`, `$.body.x: Kotlin 에만 있음`
+
+## 로컬에서 돌리기
+
+Postgres 와 Redis 가 떠 있어야 한다 (`docker compose up -d postgres redis`). JDK 25 가 필요하다.
+
+```bash
+(cd ../kukie-server && ./gradlew bootJar -x test)
+go build -o bin/server ./cmd/server
+go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/server
+```
+
+## 한계
+
+- 이 비교도 시나리오에 넣은 요청만 본다. 넣지 않은 경로·입력은 여전히 시험으로만 확인한 것이다.
+- 외부 서비스(GitHub·AWS·OCI·AI)는 가짜이거나 부르지 않는다. 실제 서비스와 붙는 것은 7단계(dev)에서 본다.
+- 동시에 여러 요청이 올 때(잠금·경합)는 비교하지 않는다.
+
+## 실행 기록
+
+새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
+
+### 1회차 — 2026-12-12, kukie-server `develop` (7ad9171), PR #22 첫 커밋
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48938426334). **119 단계 중 110 같음, 7 다름.**
+
+| 단계 | 다른 곳 | 원인 | 처리 |
+| -- | -- | -- | -- |
+| health, liveness | Content-Type: Kotlin `application/vnd.spring-boot.actuator.v3+json`, Go `application/json` | Spring Actuator 는 Accept 가 없으면 자기 미디어 타입을 쓴다. Go 시험도 잘못된 값을 기대하고 있었다 | Go 를 Actuator 타입으로 고침 (`internal/httpapi/health.go`) |
+| 팀 이름 공백, 팀 이름 51자, 이메일 아님 | `message`: Kotlin `must not be blank` / `size must be between 0 and 50` / `must be a well-formed email address`, Go `잘못된 요청입니다.` | **처음 알게 된 차이.** Kotlin `GlobalExceptionHandler` 는 Bean Validation 에 걸리면 첫 칸의 Hibernate Validator 기본 문구(영어)를 준다. 본문을 못 읽은 경우만 기본 메시지다. Go 시험은 `code` 만 보고 있어 못 잡았다 | `internal/validate` 를 새로 만들어 Kotlin DTO 의 주석(@NotBlank·@Size·@Email·@Pattern·@Positive·@AssertTrue)을 같은 문구로 본다. 옮긴 모든 요청(로그인·팀·클러스터·대화·에이전트·계획·GitOps)에 적용. 이메일 규칙은 Hibernate Validator 9.1.0 jar 로 27개 값을 직접 돌려 맞춤(`validate_test.go`) |
+| 계획 상세 (화면) | 계획서 `markdown` 의 YAML 따옴표 | 이미 알던 차이 ([porting.md](porting.md#kotlin-과-다르게-둔-것-알고-있는-차이)) | ⚠️ 알고 받아들인 차이로 표시 |
+| 설치 시작 | `installUrl` 의 호스트 포트 | 비교 장치 문제: 두 서버가 각자 다른 가짜 GitHub 를 본다 | 가짜 GitHub 주소를 `<fake-github>` 로 정규화 |
+
+같았던 110 단계에는 다음이 들어 있다: 오류 모양(404·405·401), 팀·초대·초대함 전부, 역할 알림, 보고서 일정, kubeconfig 등록과 그 오류,
+대화·공개 범위·권한, 에이전트 요청 흐름 전부(재시도·충돌·맥락·진행 기록·끊기), Action Plan 상태 흐름(만들기→예행→제안→승인→실행→결과)과 409,
+작업 기록 JSON·Markdown(시간대 있음·없음), GitHub App 설치 콜백 6가지, 레포 연결·토큰, OIDC discovery, 지우기 흐름.
+
+이번에 검증 문구 시나리오를 더했다 (공백·길이·줄바꿈·NBSP·호출 없는 승인 등 13 단계).
+

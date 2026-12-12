@@ -3,7 +3,7 @@ package team
 import (
 	"context"
 	"net/http"
-	"strings"
+	"regexp"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -13,6 +13,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/jsontime"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // Handler 는 /teams 경로 묶음이다 (Kotlin TeamController + TeamInvitationController).
@@ -35,7 +36,7 @@ func NewHandler(svc *Service, authn *auth.Authenticator, guard *Guard) *Handler 
 // 팀 이름: 공백만 안 되고, 50자 이하, 줄바꿈·제어문자 없이 (Kotlin @NotBlank @Size(max=50) @Pattern)
 type teamNameBody struct {
 	_    struct{} `json:"-" additionalProperties:"true"`
-	Name string   `json:"name" minLength:"1" maxLength:"50" pattern:"^[^\\x00-\\x1F\\x7F]*$"`
+	Name string   `json:"name" doc:"공백만은 안 되고 50자 이하, 줄바꿈·제어문자 없이"`
 }
 
 type createTeamInput struct{ Body teamNameBody }
@@ -57,7 +58,7 @@ type reportScheduleInput struct {
 		Enabled  bool          `json:"enabled" doc:"끄면 자동으로 만들지 않는다. 요일·시각은 그대로 저장한다"`
 		Day      string        `json:"day" enum:"MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY,SUNDAY"`
 		Time     jsontime.Time `json:"time" doc:"timeZone 의 시각(HH:mm). 초는 버린다"`
-		TimeZone string        `json:"timeZone" minLength:"1" doc:"IANA 시간대 이름 (예: Asia/Seoul)"`
+		TimeZone string        `json:"timeZone" doc:"IANA 시간대 이름 (예: Asia/Seoul)"`
 	}
 }
 
@@ -79,7 +80,7 @@ type inviteInput struct {
 	TeamPath
 	Body struct {
 		_     struct{} `json:"-" additionalProperties:"true"`
-		Email string   `json:"email" format:"email" maxLength:"255"`
+		Email string   `json:"email" doc:"이메일 (255자 이하)"`
 	}
 }
 
@@ -97,7 +98,7 @@ type MyInvitationPath struct {
 type acceptLinkInput struct {
 	Body struct {
 		_     struct{} `json:"-" additionalProperties:"true"`
-		Token string   `json:"token" minLength:"1"`
+		Token string   `json:"token"`
 	}
 }
 
@@ -167,12 +168,16 @@ func ids(raw ...string) ([]uuid.UUID, error) {
 	return out, nil
 }
 
-// notBlank 는 Kotlin @NotBlank 처럼 공백만 있는 값을 거절한다 (Huma minLength 는 길이만 본다).
-func notBlank(s string) error {
-	if strings.TrimSpace(s) == "" {
-		return apperr.BadRequest
-	}
-	return nil
+// notBlank 는 Kotlin @NotBlank 다 (공백만 있는 값도 거절, 문구 "must not be blank").
+func notBlank(s string) error { return validate.First(validate.NotBlank(s)) }
+
+// Java \p{Cntrl}
+var controlChars = regexp.MustCompile(`^[^\x00-\x1F\x7F]*$`)
+
+// teamName 은 Kotlin CreateTeamRequest·UpdateTeamRequest 의 @NotBlank @Size(max = 50) @Pattern 이다.
+func teamName(s string) error {
+	return validate.First(validate.NotBlank(s), validate.Size(s, 0, 50),
+		validate.Matches(s, controlChars, "팀 이름에 줄바꿈이나 제어문자를 넣을 수 없습니다."))
 }
 
 func (h *Handler) create(ctx context.Context, in *createTeamInput) (*teamCreatedOutput, error) {
@@ -180,7 +185,7 @@ func (h *Handler) create(ctx context.Context, in *createTeamInput) (*teamCreated
 	if err != nil {
 		return nil, err
 	}
-	if err := notBlank(in.Body.Name); err != nil {
+	if err := teamName(in.Body.Name); err != nil {
 		return nil, err
 	}
 	t, err := h.svc.Create(ctx, userID, in.Body.Name)
@@ -217,7 +222,7 @@ func (h *Handler) rename(ctx context.Context, in *updateTeamInput) (*teamOutput,
 	if err != nil {
 		return nil, err
 	}
-	if err := notBlank(in.Body.Name); err != nil {
+	if err := teamName(in.Body.Name); err != nil {
 		return nil, err
 	}
 	t, err := h.svc.Rename(ctx, id[0], userID, in.Body.Name)
@@ -292,7 +297,8 @@ func (h *Handler) invite(ctx context.Context, in *inviteInput) (*invitationCreat
 	if err != nil {
 		return nil, err
 	}
-	if err := notBlank(in.Body.Email); err != nil {
+	// Kotlin @NotBlank @Email @Size(max = 255)
+	if err := validate.First(validate.NotBlank(in.Body.Email), validate.Email(in.Body.Email), validate.Size(in.Body.Email, 0, 255)); err != nil {
 		return nil, err
 	}
 	inv, err := h.svc.Invite(ctx, id[0], userID, in.Body.Email)

@@ -39,8 +39,16 @@ const (
 	goPort        = "18081"
 )
 
+// errDifferent 는 다른 곳이 있었다는 뜻이다 (종료 코드 1).
+var errDifferent = errors.New("Kotlin 과 다른 응답이 있습니다")
+
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	switch {
+	case errors.Is(err, errDifferent):
+		fmt.Fprintln(os.Stderr, "compare:", err)
+		os.Exit(1)
+	case err != nil:
 		fmt.Fprintln(os.Stderr, "compare:", err)
 		os.Exit(2)
 	}
@@ -158,7 +166,8 @@ func run() error {
 	}
 	target := func(name, port, db string, gh *testsupport.FakeGitHub) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, Tokens: tokens, Vars: map[string]string{}}, err
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, Tokens: tokens, Vars: map[string]string{},
+			Replace: map[string]string{gh.URL: "<fake-github>"}}, err
 	}
 	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH)
 	if err != nil {
@@ -180,7 +189,7 @@ func run() error {
 	}
 	for _, r := range results {
 		if r.Failed() {
-			os.Exit(1)
+			return errDifferent
 		}
 	}
 	return nil

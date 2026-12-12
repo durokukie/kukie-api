@@ -13,6 +13,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/apperr"
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // InternalHandler 는 에이전트가 쓰는 계획 API 다 (Kotlin InternalActionPlanController). 모두 내부 토큰이 필요하다.
@@ -40,10 +41,10 @@ type createInput struct {
 	RunPath
 	Body struct {
 		_           struct{}        `json:"-" additionalProperties:"true"`
-		ToolCallID  string          `json:"toolCallId" maxLength:"64"`
-		ToolName    string          `json:"toolName" maxLength:"50"`
+		ToolCallID  string          `json:"toolCallId" doc:"64자 이하"`
+		ToolName    string          `json:"toolName" doc:"50자 이하"`
 		Risk        string          `json:"risk" enum:"caution,destructive"`
-		RequestHash string          `json:"requestHash" maxLength:"64"`
+		RequestHash string          `json:"requestHash" doc:"64자 이하"`
 		Payload     json.RawMessage `json:"payload" doc:"JSON 객체. intent·args·command·target·expected_effects … (모양은 에이전트가 정한다)"`
 	}
 }
@@ -156,14 +157,7 @@ func parse(s string) (uuid.UUID, error) {
 	return id, nil
 }
 
-func notBlank(ss ...string) error {
-	for _, s := range ss {
-		if strings.TrimSpace(s) == "" {
-			return apperr.BadRequest
-		}
-	}
-	return nil
-}
+func notBlank(s string) error { return validate.First(validate.NotBlank(s)) }
 
 // object 는 꼭 있어야 하는 JSON 객체 칸을 읽는다 (Kotlin Map 타입: 없거나 null 이거나 다른 모양이면 400).
 func object(raw json.RawMessage) (map[string]any, error) {
@@ -193,7 +187,12 @@ func (h *InternalHandler) create(ctx context.Context, in *createInput) (*created
 		return nil, err
 	}
 	b := in.Body
-	if err := notBlank(b.ToolCallID, b.ToolName, b.RequestHash); err != nil {
+	// Kotlin CreatePlanRequest: 세 칸 모두 @NotBlank @Size
+	if err := validate.First(
+		validate.NotBlank(b.ToolCallID), validate.Size(b.ToolCallID, 0, 64),
+		validate.NotBlank(b.ToolName), validate.Size(b.ToolName, 0, 50),
+		validate.NotBlank(b.RequestHash), validate.Size(b.RequestHash, 0, 64),
+	); err != nil {
 		return nil, err
 	}
 	if _, err := object(b.Payload); err != nil {
@@ -280,7 +279,7 @@ func (h *InternalHandler) decide(ctx context.Context, in *decisionInput) (*planO
 		return nil, err
 	}
 	if b.Approved && call == nil {
-		return nil, apperr.BadRequest // 승인에는 호출이 있어야 한다
+		return nil, validate.Fail(string(validate.AssertTrue(false))) // Kotlin @AssertTrue callPresentWhenApproved
 	}
 	return run(in.PlanID, func(id uuid.UUID) (PlanResponse, error) {
 		return h.svc.Decide(ctx, id, b.Approved, userID, call)
@@ -337,8 +336,13 @@ func pullRequest(raw json.RawMessage) (*PullRequest, error) {
 	n, ok := m["number"].(json.Number)
 	url, _ := m["url"].(string)
 	num, err := n.Int64()
-	if !ok || err != nil || num < 1 || strings.TrimSpace(url) == "" {
-		return nil, apperr.BadRequest
+	_, isString := m["url"].(string)
+	if !ok || err != nil || !isString {
+		return nil, apperr.BadRequest // 빠졌거나 모양이 틀린 칸은 본문을 읽지 못한 것
+	}
+	// Kotlin PullRequestRequest: number @Positive, url @NotBlank
+	if err := validate.First(validate.Positive(num), validate.NotBlank(url)); err != nil {
+		return nil, err
 	}
 	return &PullRequest{Number: num, URL: strings.TrimSpace(url)}, nil
 }
