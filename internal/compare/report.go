@@ -38,6 +38,10 @@ func Report(results []Result) string {
 		case len(r.Differences) > 0:
 			mark = "⚠️ " + r.Step.Known
 		}
+		if r.Step.Inspect != nil {
+			fmt.Fprintf(&b, "| %d | %s | | | %s |\n", i+1, r.Step.Name, mark)
+			continue
+		}
 		fmt.Fprintf(&b, "| %d | %s `%s %s` | %d | %d | %s |\n", i+1, r.Step.Name, r.Step.Method, r.Step.Path, r.Kotlin.Status, r.Go.Status, mark)
 	}
 	for i, r := range results {

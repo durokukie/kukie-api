@@ -116,6 +116,11 @@ func run() error {
 	}
 	defer goGH.Close()
 
+	// 서버마다 가짜 오픈소스 모델 (보고서 AI 정리). 정해 둔 답을 준다
+	kotlinLLM, goLLM := testsupport.StartFakeLLM(compare.LLMAnswer), testsupport.StartFakeLLM(compare.LLMAnswer)
+	defer kotlinLLM.Close()
+	defer goLLM.Close()
+
 	// 3. 두 서버 띄우기
 	pg, _ := url.Parse(*pgURL)
 	password, _ := pg.User.Password()
@@ -125,18 +130,22 @@ func run() error {
 		"GITHUB_CLIENT_ID=cid", "GITHUB_CLIENT_SECRET=cs", "GOOGLE_CLIENT_ID=gid", "GOOGLE_CLIENT_SECRET=gs",
 		"GITHUB_APP_ID=42", "AWS_REGION=ap-northeast-2", "AWS_ACCESS_KEY_ID=compare", "AWS_SECRET_ACCESS_KEY=compare",
 		"SPRING_DATA_REDIS_HOST=" + redisHost, "SPRING_DATA_REDIS_PORT=" + redisPort,
+		// AI 키는 없다: 보고서는 가짜 오픈소스 모델만 정리한다
+		"OSS_LLM_MODEL=compare-model", "OSS_LLM_API_KEY=compare-llm-key", "ANTHROPIC_API_KEY=", "OPENAI_API_KEY=",
 	}
 	kotlinCmd := exec.CommandContext(ctx, "java", "-jar", *kotlinJar,
 		"--server.port="+kotlinPort, "--spring.profiles.active=local", "--report.scheduler-enabled=false",
 		"--github-app.api-url="+kotlinGH.URL, "--github-app.web-url="+kotlinGH.URL)
 	kotlinCmd.Env = append(os.Environ(), append(common,
 		"SPRING_DATASOURCE_URL=jdbc:postgresql://"+pg.Host+"/kukie_kotlin", "SPRING_DATASOURCE_USERNAME="+pg.User.Username(),
-		"SPRING_DATASOURCE_PASSWORD="+password, "SPRING_DATA_REDIS_DATABASE=0", "GITHUB_APP_PRIVATE_KEY="+kotlinGH.PEM)...)
+		"SPRING_DATASOURCE_PASSWORD="+password, "SPRING_DATA_REDIS_DATABASE=0", "GITHUB_APP_PRIVATE_KEY="+kotlinGH.PEM,
+		"OSS_LLM_BASE_URL="+kotlinLLM.URL+"/v1")...)
 	goCmd := exec.CommandContext(ctx, *goBin)
 	goCmd.Env = append(os.Environ(), append(common,
 		"DATABASE_URL="+dbURL["kukie_go"], "SPRING_DATA_REDIS_DATABASE=1", "SERVER_PORT="+goPort, "LOG_FORMAT=text",
 		"AUTH_COOKIE_SECURE=false", "CLUSTER_ALLOW_LOCAL=true", "REPORT_SCHEDULER_ENABLED=false", "GITHUB_APP_SLUG=kukie-gitops-dev",
-		"GITHUB_APP_API_URL="+goGH.URL, "GITHUB_APP_WEB_URL="+goGH.URL, "GITHUB_APP_PRIVATE_KEY="+goGH.PEM)...)
+		"GITHUB_APP_API_URL="+goGH.URL, "GITHUB_APP_WEB_URL="+goGH.URL, "GITHUB_APP_PRIVATE_KEY="+goGH.PEM,
+		"OSS_LLM_BASE_URL="+goLLM.URL+"/v1")...)
 	for name, cmd := range map[string]*exec.Cmd{"kotlin": kotlinCmd, "go": goCmd} {
 		f, err := os.Create(*logs + "/" + name + ".log")
 		if err != nil {
@@ -164,16 +173,16 @@ func run() error {
 			return err
 		}
 	}
-	target := func(name, port, db string, gh *testsupport.FakeGitHub) (*compare.Target, error) {
+	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, Tokens: tokens, Vars: map[string]string{},
-			Replace: map[string]string{gh.URL: "<fake-github>"}}, err
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, Tokens: tokens, Vars: map[string]string{},
+			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>"}}, err
 	}
-	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH)
+	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM)
 	if err != nil {
 		return err
 	}
-	golang, err := target("Go", goPort, "kukie_go", goGH)
+	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM)
 	if err != nil {
 		return err
 	}

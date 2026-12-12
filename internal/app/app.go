@@ -18,9 +18,11 @@ import (
 	"github.com/durokukie/kukie-api/internal/gitops"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/inbox"
+	"github.com/durokukie/kukie-api/internal/llm"
 	"github.com/durokukie/kukie-api/internal/oidc"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
 	"github.com/durokukie/kukie-api/internal/report"
+	"github.com/durokukie/kukie-api/internal/report/outline"
 	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
 )
@@ -71,7 +73,11 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	} else {
 		logger.Warn("GITHUB_APP_ID·GITHUB_APP_PRIVATE_KEY 가 없어 GitOps 의 GitHub 호출은 502 GITHUB_UNAVAILABLE 을 줍니다")
 	}
-	reports := report.NewGenerator(pool, report.NoOutliner{}, report.NoMetrics{}, logger)
+	reports := report.NewGenerator(pool, outline.New(outline.Config{
+		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
+		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},
+		OpenAIModel: cfg.AI.ReportOpenAIModel, ClaudeModel: cfg.AI.ReportClaudeModel, Effort: cfg.AI.ReportEffort,
+	}, rdb.Client, logger), report.NoMetrics{}, logger)
 	gitopsSvc := gitops.NewService(pool, rdb.Client, githubApp, gitops.Config{JWTSecret: cfg.Auth.JWTSecret, Slug: cfg.GitHubApp.Slug,
 		GitHubWebURL: cfg.GitHubApp.WebURL, WebAppURL: cfg.WebAppURL}, logger)
 

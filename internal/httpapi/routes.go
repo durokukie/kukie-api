@@ -22,7 +22,7 @@ type Module interface {
 //	              /oke/install/{code}, /oidc/{issuerTeamId}, /internal/clusters
 //	chat          /conversations, /internal/conversations, /internal/runs       6      옮김
 //	actionplan    /action-plans, /internal/plans …                             6      옮김
-//	report        /reports                                                      6      옮김 (AI 정리·Prometheus 지표는 아직)
+//	report        /reports                                                      6      옮김 (Prometheus 지표는 아직)
 //	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6      옮김
 //	hosting       /hosting                                                      6
 //	serving       /clusters/{clusterId}/gpu, /internal/serving-gateway          6

@@ -38,11 +38,26 @@ type Config struct {
 	Internal  Internal
 	GitHubApp GitHubApp
 
+	// AI 는 보고서 정리에 쓴다. 키가 다 없으면 보고서는 AI 없는 기본형이다.
+	AI AI
+
 	// ReportScheduler 가 true 면 매분 주간 보고서 회차·멈춘 보고서를 본다 (REPORT_SCHEDULER_ENABLED, 기본 true. Kotlin report.scheduler-enabled).
 	ReportScheduler bool
 
 	// WebAppURL 은 웹 앱 주소다 (WEB_APP_URL. Kotlin 은 프로필 YAML 의 web-app.url). 끝의 / 는 뗀다.
 	WebAppURL string
+}
+
+// AI 는 보고서를 정리할 모델들이다. 오픈소스 모델이 있으면 먼저, 원래 모델은 Claude 키가 있으면 Claude, 없으면 OpenAI.
+type AI struct {
+	AnthropicAPIKey string // ANTHROPIC_API_KEY (Kotlin anthropic.api-key)
+	OpenAIAPIKey    string // OPENAI_API_KEY (Kotlin openai.api-key)
+	// OSS 는 OSS_LLM_BASE_URL·OSS_LLM_API_KEY·OSS_LLM_MODEL (Kotlin oss-llm.*). Redis llm:model 에 저장된 값이 먼저다.
+	OSSBaseURL, OSSAPIKey, OSSModel string
+	// 보고서 정리 모델과 노력 (Kotlin report.outline-model·claude-model·outline-effort)
+	ReportOpenAIModel string // REPORT_OUTLINE_MODEL, 기본 gpt-6-luna
+	ReportClaudeModel string // REPORT_CLAUDE_MODEL, 기본 claude-sonnet-5-5
+	ReportEffort      string // REPORT_OUTLINE_EFFORT, 기본 medium
 }
 
 // GitHubApp 은 GitOps 용 Kukie GitHub App 이다 (Kotlin github-app.*). 로그인용 GitHub OAuth 앱(GITHUB_CLIENT_ID)과 다르다.
@@ -227,6 +242,12 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.WebAppURL = webApp
 	if cfg.ReportScheduler, err = strconv.ParseBool(env("REPORT_SCHEDULER_ENABLED", "true")); err != nil {
 		errs = append(errs, fmt.Errorf("REPORT_SCHEDULER_ENABLED: %w", err))
+	}
+	cfg.AI = AI{
+		AnthropicAPIKey: env("ANTHROPIC_API_KEY", ""), OpenAIAPIKey: env("OPENAI_API_KEY", ""),
+		OSSBaseURL: env("OSS_LLM_BASE_URL", ""), OSSAPIKey: env("OSS_LLM_API_KEY", ""), OSSModel: env("OSS_LLM_MODEL", ""),
+		ReportOpenAIModel: env("REPORT_OUTLINE_MODEL", "gpt-6-luna"), ReportClaudeModel: env("REPORT_CLAUDE_MODEL", "claude-sonnet-5-5"),
+		ReportEffort: env("REPORT_OUTLINE_EFFORT", "medium"),
 	}
 	cfg.GitHubApp = GitHubApp{
 		PrivateKey: getenv("GITHUB_APP_PRIVATE_KEY"), Slug: env("GITHUB_APP_SLUG", "kukie-gitops"),

@@ -179,10 +179,12 @@ func Scenario() []Step {
 		Step{Name: "레포 연결 상태 저장", As: "agent", Method: "PUT", Path: "/internal/conversations/{{shared}}/repo-link-state", Body: `{"state":{"repo":"acme/manifests","linked":true}}`},
 	)
 
-	// 보고서 (본문은 두 서버 모두 뒤에서 만든다: 끝날 때까지 기다린 뒤 비교한다. AI 키가 없어 둘 다 기본형, 지표는 "읽지 못함")
+	// 보고서 (본문은 두 서버 모두 뒤에서 만든다: 끝날 때까지 기다린 뒤 비교한다.
+	// AI 정리는 서버마다 붙인 가짜 오픈소스 모델이 같은 답(LLMAnswer)을 준다. 모델이 받은 요청(프롬프트·스키마)도 비교한다. 지표는 "읽지 못함")
 	add(
 		Step{Name: "대화 보고서 만들기", As: "admin", Method: "POST", Path: "/conversations/{{shared}}/reports?tz=Asia/Seoul", Save: map[string]string{"report": "id"}},
 		Step{Name: "대화 보고서 기다리기", Hook: waitReady("report", "admin")},
+		Step{Name: "AI 가 받은 물음 (대화 보고서)", Inspect: llmRequests},
 		Step{Name: "끝난 턴이 그대로면 앞의 것", As: "admin", Method: "POST", Path: "/conversations/{{shared}}/reports"},
 		Step{Name: "보고서 하나 (본문)", As: "admin", Method: "GET", Path: "/reports/{{report}}"},
 		Step{Name: "보고서 목록", As: "bob", Method: "GET", Path: "/reports"},
@@ -193,9 +195,11 @@ func Scenario() []Step {
 		Step{Name: "남의 팀 보고서 404", As: "carol", Method: "GET", Path: "/reports/{{report}}"},
 		Step{Name: "주간 보고서 만들기", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/weekly-reports?tz=Asia/Seoul", Save: map[string]string{"weekly": "id"}},
 		Step{Name: "주간 보고서 기다리기", Hook: waitReady("weekly", "admin")},
+		Step{Name: "AI 가 받은 물음 (주간 보고서)", Inspect: llmRequests},
 		Step{Name: "주간 보고서 (본문)", As: "admin", Method: "GET", Path: "/reports/{{weekly}}"},
 		Step{Name: "개인 대화 보고서", As: "bob", Method: "POST", Path: "/conversations/{{conv}}/reports", Save: map[string]string{"private": "id"}},
 		Step{Name: "개인 대화 보고서 기다리기", Hook: waitReady("private", "bob")},
+		Step{Name: "AI 가 받은 물음 (개인 보고서)", Inspect: llmRequests},
 		Step{Name: "남의 개인 보고서 404", As: "admin", Method: "GET", Path: "/reports/{{private}}"},
 		Step{Name: "개인 보고서 (본문)", As: "bob", Method: "GET", Path: "/reports/{{private}}"},
 		Step{Name: "보고서 지우기", As: "admin", Method: "DELETE", Path: "/reports/{{weekly}}"},
@@ -266,3 +270,11 @@ func waitReady(variable, as string) func(context.Context, *Target) error {
 		return fmt.Errorf("%s 보고서가 60초 안에 READY 가 되지 않았습니다", variable)
 	}
 }
+
+// LLMAnswer 는 가짜 오픈소스 모델이 늘 주는 답이다. 없는 대화 번호(9)는 두 서버 모두 버려야 한다.
+const LLMAnswer = `{"summary": "비교용 요약. 변경과 조사를 묶음.", "tasks": [` +
+	`{"title": "비교용 작업", "summary": "턴 1과 2를 묶음.", "turns": [{"conversation": 1, "seq": 1}, {"conversation": 1, "seq": 2}, {"conversation": 9, "seq": 1}], "followUps": ["비교용 후속 일", " "]},` +
+	`{"title": " ", "summary": "제목 없는 작업은 버림", "turns": [], "followUps": []}]}`
+
+// llmRequests 는 앞 단계 뒤로 가짜 모델이 받은 요청들이다. 서버마다 보고서 하나에 한 번씩 물어야 한다.
+func llmRequests(t *Target) any { return t.LLM.Take() }

@@ -5,7 +5,8 @@
 // 스케줄러는 매분 회차가 된 팀의 주간 보고서를 만들고, 멈춘 보고서를 다시 만든다.
 //
 // 옮긴 것: /conversations/{id}/reports, /clusters/{id}/weekly-reports, /reports/**, 생성·Markdown·스케줄러·알림.
-// 아직: AI 정리(OpenAI·Claude·오픈소스 모델)와 Prometheus 운영 지표. 지금은 AI 없이 기본형으로 만들고 지표는 "읽지 못함"이다.
+// AI 정리는 outline 패키지(오픈소스 모델 → Claude 또는 OpenAI)가 한다. 키가 다 없으면 기본형이다.
+// 아직: Prometheus 운영 지표. 지금은 늘 "읽지 못함"이다.
 package report
 
 import (
