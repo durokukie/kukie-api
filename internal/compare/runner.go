@@ -160,6 +160,10 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 	for name, path := range s.Save {
 		if v, ok := lookup(decoded, path); ok {
 			t.Vars[name] = fmt.Sprint(v)
+			// 클라우드 셸 연결 코드는 서버마다 다른 난수다. 이 응답부터 그 변수 이름으로 바꿔 비교한다
+			if installCode.MatchString(t.Vars[name]) {
+				t.Replace[t.Vars[name]] = "<" + name + ">"
+			}
 		}
 	}
 	if location := res.Header.Get("Location"); location != "" {
@@ -237,6 +241,9 @@ func anyMap(m map[string]string) map[string]any {
 	}
 	return out
 }
+
+// installCode 는 클라우드 셸 한 줄 연결 코드(256비트 base64url) 모양이다.
+var installCode = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 var digits = regexp.MustCompile(`\d+(\.\d+)?`)
 

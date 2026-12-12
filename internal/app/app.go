@@ -104,6 +104,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		"OKE": cluster.NewOKETokens(store.New(pool), cipher, issuer),
 	}
 	clusterSvc := cluster.NewService(pool, logger, cipher, addresses)
+	egress := cluster.ParseEgress(cfg.Cluster.EgressCIDRs)
+	// OCI Cloud Shell 한 줄 연결: 코드는 Redis 에 Kotlin 과 같은 키로 두고, 등록 전에 클러스터에 닿아 본다
+	installSvc := cluster.NewInstallService(clusterSvc, rdb.Client, cfg.WebAppURL, cluster.NewHTTPProbe(addresses, egress))
 	reports := report.NewGenerator(pool, outline.New(outline.Config{
 		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
 		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},
@@ -124,7 +127,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,
-			cluster.NewHandler(clusterSvc, authn, cluster.ParseEgress(cfg.Cluster.EgressCIDRs), eksTokens),
+			cluster.NewHandler(clusterSvc, authn, egress, eksTokens),
+			cluster.NewInstallHandler(installSvc, authn),
+			cluster.NewShellHandler(installSvc),
 			cluster.NewInternalHandler(clusterSvc, internal, authn, clusterTokens),
 			llm.NewHandler(llm.Targets{Redis: rdb.Client, Logger: logger,
 				Config: llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel}}, internal),
