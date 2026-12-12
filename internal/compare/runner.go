@@ -22,6 +22,7 @@ type Target struct {
 	URL    string
 	DB     *pgxpool.Pool
 	GitHub *testsupport.FakeGitHub
+	LLM    *testsupport.FakeLLM
 	Tokens map[string]string // 회원 이름 → access token
 	Vars   map[string]string // 앞 단계 응답에서 꺼낸 값
 	// Replace 는 서버마다 다른 글자를 같은 이름으로 바꾼다 (가짜 GitHub 주소 등)
@@ -39,6 +40,8 @@ type Step struct {
 	Body   string            // 같음
 	Save   map[string]string // var → 응답 JSON 경로 (a.b.0.c)
 	Hook   func(ctx context.Context, t *Target) error
+	// Inspect 가 있으면 요청 대신 그 값을 응답 본문으로 보고 비교한다 (가짜 모델이 받은 요청 등).
+	Inspect func(t *Target) any
 	// Known 은 알고 받아들인 차이의 까닭이다. 있으면 달라도 실패로 세지 않는다.
 	Known string
 }
@@ -82,6 +85,17 @@ func (t *Target) fill(s string) string {
 func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 	if s.Hook != nil {
 		return Response{}, s.Hook(ctx, t)
+	}
+	if s.Inspect != nil {
+		v := s.Inspect(t)
+		// 한 번 JSON 으로 돌려 응답과 같은 모양(map·[]any·float64)으로 만든다
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return Response{}, err
+		}
+		var decoded any
+		_ = json.Unmarshal(raw, &decoded)
+		return Response{Status: http.StatusOK, Headers: map[string]string{}, Body: t.norm.Value(decoded)}, nil
 	}
 	if strings.Contains(t.fill(s.Path), "{{") {
 		return Response{}, fmt.Errorf("채우지 못한 값: %s", t.fill(s.Path))
