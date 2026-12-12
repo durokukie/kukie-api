@@ -102,6 +102,47 @@ components:
       required:
         - url
       type: object
+    ConnectionResponse:
+      additionalProperties: false
+      properties:
+        apiServer:
+          type: string
+        caData:
+          type:
+            - string
+            - "null"
+        clusterId:
+          type: string
+        contextName:
+          type: string
+        credential:
+          additionalProperties:
+            type: string
+          type: object
+        fingerprint:
+          type: string
+        hasGpu:
+          type:
+            - boolean
+            - "null"
+        insecure:
+          type: boolean
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - clusterId
+        - name
+        - apiServer
+        - caData
+        - insecure
+        - contextName
+        - namespace
+        - fingerprint
+        - hasGpu
+        - credential
+      type: object
     ContextConversation:
       additionalProperties: false
       properties:
@@ -510,6 +551,18 @@ components:
         - stdout
         - stderr
       type: object
+    EgressResponse:
+      additionalProperties: false
+      properties:
+        egressCidrs:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - egressCidrs
+      type: object
     Error:
       additionalProperties: false
       properties:
@@ -541,6 +594,17 @@ components:
           type: string
       required:
         - reason
+      type: object
+    GpuInputBody:
+      additionalProperties: true
+      properties:
+        fingerprint:
+          type: string
+        hasGpu:
+          type: boolean
+      required:
+        - hasGpu
+        - fingerprint
       type: object
     HealthBody:
       additionalProperties: false
@@ -771,6 +835,35 @@ components:
           type: string
       required:
         - message
+      type: object
+    ModelResponse:
+      additionalProperties: false
+      properties:
+        baseUrl:
+          description: 실제로 쓰는 오픈소스 모델 주소. OPENAI 면 null
+          type:
+            - string
+            - "null"
+        model:
+          description: 실제로 쓰는 오픈소스 모델 이름. OPENAI 면 null
+          type:
+            - string
+            - "null"
+        ossApiKeySet:
+          description: 오픈소스 모델 키(OSS_LLM_API_KEY)가 서버에 있는지
+          type: boolean
+        provider:
+          description: OSS 또는 OPENAI
+          type: string
+        source:
+          description: SAVED 면 이 API 로 바꾼 값, DEFAULT 면 환경 변수
+          type: string
+      required:
+        - provider
+        - baseUrl
+        - model
+        - source
+        - ossApiKeySet
       type: object
     NotificationResponse:
       additionalProperties: false
@@ -1360,6 +1453,27 @@ components:
         - run
         - created
       type: object
+    StatusInputBody:
+      additionalProperties: true
+      properties:
+        checkedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        fingerprint:
+          type: string
+        status:
+          enum:
+            - connected
+            - disconnected
+            - auth_expired
+          type: string
+      required:
+        - status
+        - checkedAt
+        - fingerprint
+      type: object
     StatusResponse:
       additionalProperties: false
       properties:
@@ -1733,6 +1847,21 @@ components:
           type: string
       type: object
     UpdateInputBody1:
+      additionalProperties: true
+      properties:
+        baseUrl:
+          description: OpenAI 호환 주소(/v1 까지). 비우면 환경 변수 OSS_LLM_BASE_URL
+          type: string
+        model:
+          description: 모델 이름. 비우면 환경 변수 OSS_LLM_MODEL
+          type: string
+        provider:
+          description: OSS 면 오픈소스 모델에 먼저 묻고 실패하면 원래 모델, OPENAI 면 원래 모델만
+          type: string
+      required:
+        - provider
+      type: object
+    UpdateInputBody2:
       additionalProperties: true
       properties:
         content:
@@ -2477,6 +2606,28 @@ paths:
       summary: kubeconfig 로 클러스터 등록 (팀 관리자)
       tags:
         - cluster
+  /clusters/egress:
+    get:
+      operationId: get-cluster-egress
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EgressResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 고객이 클러스터 API 허용 목록에 넣을 Kukie 나가는 주소
+      tags:
+        - cluster
   /clusters/{clusterId}:
     delete:
       operationId: delete-cluster
@@ -3089,6 +3240,76 @@ paths:
       summary: 알림 읽음 표시. 다시 읽어도 처음 읽은 시각을 유지한다
       tags:
         - inbox
+  /internal/clusters/{clusterId}/connection:
+    get:
+      operationId: get-cluster-connection
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: 주면 그 사이 접속 대상이 바뀌었는지 본다 (바뀌었으면 409 CLUSTER_CHANGED)
+          explode: false
+          in: query
+          name: expectedFingerprint
+          schema:
+            description: 주면 그 사이 접속 대상이 바뀌었는지 본다 (바뀌었으면 409 CLUSTER_CHANGED)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+          internal: []
+      summary: 에이전트가 클러스터에 붙을 정보 (EKS·OKE 는 그때 만든 토큰)
+      tags:
+        - internal
+  /internal/clusters/{clusterId}/gpu:
+    patch:
+      operationId: update-cluster-gpu
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GpuInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 에이전트가 읽은 GPU 여부 적기
+      tags:
+        - internal
   /internal/clusters/{clusterId}/manifest-repos:
     get:
       operationId: get-cluster-manifest-repos
@@ -3153,6 +3374,40 @@ paths:
       security:
         - internal: []
       summary: 연결된 레포 하나로 좁힌 1시간짜리 설치 토큰
+      tags:
+        - internal
+  /internal/clusters/{clusterId}/status:
+    patch:
+      operationId: update-cluster-status
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StatusInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 에이전트가 확인한 연결 상태 적기
       tags:
         - internal
   /internal/conversations/{conversationId}/context:
@@ -3354,6 +3609,73 @@ paths:
         - bearer: []
           internal: []
       summary: requestId 로 run 찾기
+      tags:
+        - internal
+  /internal/llm-model:
+    delete:
+      operationId: reset-llm-model
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: Kukie LLM 모델 되돌리기 (환경 변수 설정으로)
+      tags:
+        - internal
+    get:
+      operationId: get-llm-model
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: Kukie LLM 모델 보기 (키 값은 주지 않는다)
+      tags:
+        - internal
+    put:
+      operationId: update-llm-model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInputBody1"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: Kukie LLM 모델 바꾸기 (서버·에이전트를 다시 띄우지 않는다)
       tags:
         - internal
   /internal/plans/unsettled:
@@ -3996,7 +4318,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateInputBody1"
+              $ref: "#/components/schemas/UpdateInputBody2"
         required: true
       responses:
         "200":

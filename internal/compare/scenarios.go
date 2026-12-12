@@ -370,7 +370,7 @@ func RealPrometheus() []Step {
 		{Name: "진짜 지표 주간 보고서 기다리기", Hook: waitReady("realWeekly", "admin")},
 		{Name: "진짜 지표 주간 보고서 (본문, 숫자 빼고)", As: "admin", Method: "GET", Path: "/reports/{{realWeekly}}", Digits: true},
 		{Name: "진짜 Prometheus 지표가 실렸나", Inspect: realMetricsShape, Want: map[string]any{
-			"표": true, "노드": true, "CPU": true, "메모리": true, "읽지 못함": false, "Prometheus 없음": false,
+			"표": true, "노드": true, "읽지 못함": false, "Prometheus 없음": false,
 		}},
 	}
 }
@@ -384,8 +384,8 @@ func realMetricsShape(t *Target) any {
 	body, _ := res.Body.(map[string]any)
 	content, _ := body["content"].(string)
 	return map[string]any{
+		// CPU·메모리 줄은 클러스터가 뜬 지 5분 단위 계산에 모자라면 빠진다(그때는 두 서버 모두 빠지고, 본문 비교가 본다)
 		"표": strings.Contains(content, "| 항목 | 기간 중 값 |"), "노드": strings.Contains(content, "| 노드 | "),
-		"CPU": strings.Contains(content, "| CPU 사용률 | "), "메모리": strings.Contains(content, "| 메모리 사용률 | "),
 		"읽지 못함": strings.Contains(content, "Prometheus 를 읽지 못함"), "Prometheus 없음": strings.Contains(content, "Prometheus 를 찾지 못해"),
 	}
 }
