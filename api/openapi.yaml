@@ -304,7 +304,7 @@ components:
           description: 스택 출력 GpuClusterPattern (적었을 때만)
           type: string
         gpuNodeControl:
-          description: 스택 출력 GpuNodeControl (기본 false)
+          description: 스택 출력 GpuNodeControl
           type: boolean
         roleArn:
           description: 스택 출력 RoleArn (200자 이하)
@@ -312,6 +312,7 @@ components:
       required:
         - roleArn
         - accessLevel
+        - gpuNodeControl
       type: object
     ConnectionResponse:
       additionalProperties: false
