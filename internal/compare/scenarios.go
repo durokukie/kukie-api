@@ -296,7 +296,7 @@ const LLMAnswer = `{"summary": "비교용 요약. 변경과 조사를 묶음.", 
 func llmRequests(t *Target) any { return t.LLM.Take() }
 
 // insertOKE 는 이 서버의 DB 에 Oracle 계정 연결과 OKE 클러스터를 바로 넣는다 (OKE 등록 흐름은 아직 옮기지 않았다).
-// 클러스터의 API 서버·CA 는 앞에서 등록한 Prometheus 클러스터의 것(가짜 Kubernetes API)을 쓴다.
+// 클러스터의 API 서버·CA 는 앞에서 등록한 Prometheus 클러스터의 것(가짜 Kubernetes API)을 쓴다. 팀·주소·namespace 는 하나만이라 namespace 를 바꾼다.
 func insertOKE(ctx context.Context, t *Target) error {
 	secret, err := t.Cipher.Encrypt(map[string]string{"clientSecret": "compare-oci-secret"})
 	if err != nil {
@@ -317,7 +317,7 @@ func insertOKE(ctx context.Context, t *Target) error {
 	id := uuid.Must(uuid.NewV7())
 	if _, err := t.DB.Exec(ctx, `insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
 		context_name, default_namespace, fingerprint, status, created_at, updated_at)
-		select $1, team_id, registered_by, 'oke', 'OKE', api_server, ca_data, false, $2, 'oke', default_namespace, 'oke-compare', status, now(), now()
+		select $1, team_id, registered_by, 'oke', 'OKE', api_server, ca_data, false, $2, 'oke', 'oke-web', 'oke-compare', status, now(), now()
 		from tbl_cluster where id = $3`, id, credential, prom); err != nil {
 		return err
 	}
