@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"github.com/durokukie/kukie-api/internal/mail"
+	"github.com/durokukie/kukie-api/internal/verification"
+
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +37,9 @@ type Service struct {
 	sessions *SessionStore
 	github   ProfileFetcher
 	now      func() time.Time
+	// 이메일 로그인·비밀번호 재설정 (WithEmail)
+	codes  *verification.Store
+	mailer mail.Sender
 }
 
 // NewService 를 만든다.

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/durokukie/kukie-api/internal/jsontime"
+	"github.com/durokukie/kukie-api/internal/mail"
 	"github.com/durokukie/kukie-api/internal/store"
 )
 
@@ -29,7 +30,7 @@ type InvitationMail struct {
 	ValidDays                               int
 }
 
-// LogMailer 는 메일을 보내지 않고 로그만 남긴다. 메일 발송(AWS SES)은 이메일 로그인과 함께 옮긴다.
+// LogMailer 는 메일을 보내지 않고 로그만 남긴다 (시험용).
 type LogMailer struct{ Logger *slog.Logger }
 
 // SendInvitation 은 로그만 남긴다. 토큰은 비밀이라 로그에 넣지 않는다.
@@ -37,6 +38,22 @@ func (l LogMailer) SendInvitation(ctx context.Context, m InvitationMail) error {
 	l.Logger.WarnContext(ctx, "초대 메일 발송은 아직 옮기지 않았습니다. 초대는 저장됐고 받은 사람은 초대함에서 수락할 수 있습니다",
 		"team", m.TeamName, "registered", m.Registered)
 	return nil
+}
+
+// MailMailer 는 초대 메일을 실제로 보낸다 (Kotlin MailTeamInvitationSender). 수락 링크에는 초대 id 대신 서명한 토큰을 싣는다.
+type MailMailer struct {
+	Sender    mail.Sender
+	WebAppURL string
+}
+
+// SendInvitation 은 메일을 보낸다.
+func (m MailMailer) SendInvitation(ctx context.Context, inv InvitationMail) error {
+	accept := strings.TrimRight(m.WebAppURL, "/") + "/?go=inbox&invitation=" + inv.LinkToken
+	subject, body, err := mail.TeamInvitation(inv.Email, inv.TeamName, inv.InviterName, inv.Registered, inv.ValidDays, accept)
+	if err != nil {
+		return err
+	}
+	return m.Sender.Send(ctx, inv.Email, subject, body)
 }
 
 // Invite 는 이메일 주소를 팀에 초대한다. 기한이 지난 대기 초대는 EXPIRED 로 정리하고 새로 보낸다.

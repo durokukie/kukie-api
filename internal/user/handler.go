@@ -1,4 +1,4 @@
-// Package user 는 회원이다. 지금은 GET /users/me 만 옮겼다 (Kotlin UserController·GetUserService).
+// Package user 는 회원이다 (Kotlin UserController). 아직: 탈퇴(DELETE /users/me).
 package user
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/config"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/store"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // ErrUserNotFound 는 Kotlin UserErrorCode.USER_NOT_FOUND 다.
@@ -38,11 +39,12 @@ type Handler struct {
 	db       *pgxpool.Pool
 	features config.Features
 	authn    *auth.Authenticator
+	accounts *Accounts
 }
 
 // NewHandler 를 만든다.
-func NewHandler(db *pgxpool.Pool, features config.Features, authn *auth.Authenticator) *Handler {
-	return &Handler{db: db, features: features, authn: authn}
+func NewHandler(db *pgxpool.Pool, features config.Features, authn *auth.Authenticator, accounts *Accounts) *Handler {
+	return &Handler{db: db, features: features, authn: authn, accounts: accounts}
 }
 
 type meOutput struct {
@@ -60,6 +62,98 @@ func (h *Handler) Register(api huma.API) {
 		Security:    httpapi.Authenticated,
 		Middlewares: huma.Middlewares{h.authn.Required(api)},
 	}, h.getMe)
+	authed := huma.Middlewares{h.authn.Required(api)}
+	huma.Register(api, huma.Operation{OperationID: "create-user", Method: http.MethodPost, Path: "/users",
+		Summary: "이메일로 가입 (인증 코드 필요)", Tags: []string{"user"}, DefaultStatus: http.StatusCreated}, h.create)
+	huma.Register(api, huma.Operation{OperationID: "send-verification-code", Method: http.MethodPost, Path: "/users/verification-code",
+		Summary: "가입 인증 코드 메일", Tags: []string{"user"}, DefaultStatus: http.StatusNoContent}, h.sendVerificationCode)
+	huma.Register(api, huma.Operation{OperationID: "update-me", Method: http.MethodPut, Path: "/users/me",
+		Summary: "이름 바꾸기", Tags: []string{"user"}, Security: httpapi.Authenticated, Middlewares: authed}, h.updateMe)
+	huma.Register(api, huma.Operation{OperationID: "change-password", Method: http.MethodPut, Path: "/users/me/password",
+		Summary: "비밀번호 바꾸기", Tags: []string{"user"}, Security: httpapi.Authenticated, Middlewares: authed, DefaultStatus: http.StatusNoContent}, h.changePassword)
+}
+
+type createInput struct {
+	Body struct {
+		_                struct{} `json:"-" additionalProperties:"true"`
+		Name             string   `json:"name"`
+		Email            string   `json:"email"`
+		Password         string   `json:"password"`
+		VerificationCode string   `json:"verificationCode"`
+	}
+}
+
+type emailInput struct {
+	Body struct {
+		_     struct{} `json:"-" additionalProperties:"true"`
+		Email string   `json:"email"`
+	}
+}
+
+type updateInput struct {
+	Body struct {
+		_    struct{} `json:"-" additionalProperties:"true"`
+		Name string   `json:"name"`
+	}
+}
+
+type passwordInput struct {
+	Body struct {
+		_               struct{} `json:"-" additionalProperties:"true"`
+		CurrentPassword string   `json:"currentPassword"`
+		NewPassword     string   `json:"newPassword"`
+	}
+}
+
+func (h *Handler) create(ctx context.Context, in *createInput) (*struct{}, error) {
+	b := in.Body
+	if err := validate.First(
+		validate.NotBlank(b.Name), validate.Size(b.Name, 0, 50),
+		validate.NotBlank(b.Email), validate.Email(b.Email), validate.Size(b.Email, 0, 255),
+		validate.NotBlank(b.Password), validate.Size(b.Password, 8, 72), validate.Matches(b.Password, auth.PasswordPattern, auth.PasswordPatternMessage),
+		validate.NotBlank(b.VerificationCode), validate.Size(b.VerificationCode, 6, 6),
+	); err != nil {
+		return nil, err
+	}
+	return nil, h.accounts.Create(ctx, b.Name, b.Email, b.Password, b.VerificationCode)
+}
+
+func (h *Handler) sendVerificationCode(ctx context.Context, in *emailInput) (*struct{}, error) {
+	if err := validate.First(validate.NotBlank(in.Body.Email), validate.Email(in.Body.Email)); err != nil {
+		return nil, err
+	}
+	return nil, h.accounts.SendVerificationCode(ctx, in.Body.Email)
+}
+
+func (h *Handler) updateMe(ctx context.Context, in *updateInput) (*meOutput, error) {
+	sub, ok := auth.UserFrom(ctx)
+	if !ok {
+		return nil, auth.ErrUnauthorized
+	}
+	if err := validate.First(validate.NotBlank(in.Body.Name), validate.Size(in.Body.Name, 0, 50)); err != nil {
+		return nil, err
+	}
+	u, err := h.accounts.UpdateName(ctx, sub.UserID, in.Body.Name)
+	if err != nil {
+		return nil, err
+	}
+	// Kotlin UpdateUserService 는 UserResponse.from(user) 라 서빙·호스팅 칸이 없다
+	return &meOutput{Body: UserResponse{ID: u.ID, Name: u.Name, Email: u.Email, HasPassword: u.Password != nil, GitHubLogin: u.GithubLogin}}, nil
+}
+
+func (h *Handler) changePassword(ctx context.Context, in *passwordInput) (*struct{}, error) {
+	sub, ok := auth.UserFrom(ctx)
+	if !ok {
+		return nil, auth.ErrUnauthorized
+	}
+	b := in.Body
+	if err := validate.First(
+		validate.NotBlank(b.CurrentPassword),
+		validate.NotBlank(b.NewPassword), validate.Size(b.NewPassword, 8, 72), validate.Matches(b.NewPassword, auth.PasswordPattern, auth.PasswordPatternMessage),
+	); err != nil {
+		return nil, err
+	}
+	return nil, h.accounts.ChangePassword(ctx, sub.UserID, b.CurrentPassword, b.NewPassword)
 }
 
 func (h *Handler) getMe(ctx context.Context, _ *struct{}) (*meOutput, error) {
