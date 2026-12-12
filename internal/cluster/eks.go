@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -60,8 +61,26 @@ type EKSTokens struct {
 	eksOpts []func(*eks.Options)
 	ec2Opts []func(*ec2.Options)
 
+	// 권한이 퍼지기를 기다리는 간격 (Kotlin GRANT_DELAY·ASSOCIATE_DELAY). 시험에서 줄인다
+	grantDelay, associateDelay time.Duration
+	logger                     *slog.Logger
+
 	mu       sync.Mutex
 	sessions map[awsTarget]aws.Credentials
+}
+
+// WithLogger 는 고객 계정 정리 실패 등을 남길 로거를 정한다.
+func (e *EKSTokens) WithLogger(logger *slog.Logger) *EKSTokens {
+	e.logger = logger
+	return e
+}
+
+func (e *EKSTokens) logWarn(ctx context.Context, msg string, args ...any) {
+	e.logger.WarnContext(ctx, msg, args...)
+}
+
+func (e *EKSTokens) logDebug(ctx context.Context, msg string, args ...any) {
+	e.logger.DebugContext(ctx, msg, args...)
 }
 
 // NewEKSTokens 를 만든다. region 은 STS 를 부를 지역이다 (AWS_REGION). opts 는 시험에서 가짜 STS 주소를 넣을 때 쓴다.
@@ -72,7 +91,7 @@ func NewEKSTokens(queries *store.Queries, identity WebIdentity, region string, o
 		HTTPClient:  &http.Client{Timeout: 10 * time.Second},
 	}, opts...)
 	return &EKSTokens{queries: queries, identity: identity, sts: client, now: time.Now, sessions: map[awsTarget]aws.Credentials{},
-		awsHTTP: &http.Client{Timeout: 10 * time.Second}}
+		awsHTTP: &http.Client{Timeout: 10 * time.Second}, grantDelay: 2 * time.Second, associateDelay: 3 * time.Second, logger: slog.Default()}
 }
 
 // WithAWSEndpoints 는 EKS·EC2 를 부를 주소를 바꾼다 (시험용).
@@ -145,6 +164,18 @@ func (e *EKSTokens) assume(ctx context.Context, t awsTarget) (aws.Credentials, e
 	if ok && cached.Expires.After(e.now().Add(eksReuseMargin)) {
 		return cached, nil
 	}
+	creds, err := e.request(ctx, t)
+	if err != nil {
+		return aws.Credentials{}, err
+	}
+	e.mu.Lock()
+	e.sessions[t] = creds
+	e.mu.Unlock()
+	return creds, nil
+}
+
+// request 는 STS 에서 새 세션을 받는다. 캐시는 건드리지 않는다 (Kotlin requestSession).
+func (e *EKSTokens) request(ctx context.Context, t awsTarget) (aws.Credentials, error) {
 	// 고객 역할의 신뢰 조건(sub = kukie:team:<팀 ID>)이 팀에 묶여 있으므로, ExternalId 를 발급한 팀의 토큰만 만든다
 	connection, err := e.queries.GetAwsConnectionByExternalID(ctx, t.externalID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -159,7 +190,7 @@ func (e *EKSTokens) assume(ctx context.Context, t awsTarget) (aws.Credentials, e
 		return aws.Credentials{}, err
 	}
 	out, err := e.sts.AssumeRoleWithWebIdentity(ctx, &sts.AssumeRoleWithWebIdentityInput{
-		RoleArn:          aws.String("arn:aws:iam::" + t.accountID + ":role/" + eksRoleNamePrefix + t.externalID),
+		RoleArn:          aws.String(roleARNOf(t)),
 		RoleSessionName:  aws.String(t.externalID),
 		WebIdentityToken: aws.String(token),
 		DurationSeconds:  aws.Int32(eksSessionSeconds),
@@ -168,12 +199,8 @@ func (e *EKSTokens) assume(ctx context.Context, t awsTarget) (aws.Credentials, e
 		return aws.Credentials{}, assumeFailure(err)
 	}
 	c := out.Credentials
-	creds := aws.Credentials{AccessKeyID: aws.ToString(c.AccessKeyId), SecretAccessKey: aws.ToString(c.SecretAccessKey),
-		SessionToken: aws.ToString(c.SessionToken), CanExpire: true, Expires: aws.ToTime(c.Expiration)}
-	e.mu.Lock()
-	e.sessions[t] = creds
-	e.mu.Unlock()
-	return creds, nil
+	return aws.Credentials{AccessKeyID: aws.ToString(c.AccessKeyId), SecretAccessKey: aws.ToString(c.SecretAccessKey),
+		SessionToken: aws.ToString(c.SessionToken), CanExpire: true, Expires: aws.ToTime(c.Expiration)}, nil
 }
 
 // signEKSToken 은 x-k8s-aws-id 를 서명에 넣은 STS GetCallerIdentity presigned URL 을 base64url(패딩 없음)로 적은 토큰이다.
