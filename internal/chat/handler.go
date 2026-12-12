@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -52,6 +53,19 @@ type renameConversationInput struct {
 	}
 }
 
+type worklogInput struct {
+	ConversationPath
+	TZ string `query:"tz" doc:"브라우저 시간대(IANA 이름, 예: Asia/Seoul). Markdown 시각을 이 시간대로 그린다. 없거나 모르면 UTC"`
+}
+
+type worklogOutput struct{ Body Worklog }
+
+type markdownOutput struct {
+	ContentType        string `header:"Content-Type"`
+	ContentDisposition string `header:"Content-Disposition"`
+	Body               []byte
+}
+
 type createdOutput struct {
 	Status int
 	Body   CreateConversationResponse
@@ -71,6 +85,8 @@ func (h *Handler) Register(api huma.API) {
 	huma.Register(api, op("create-conversation", http.MethodPost, "/conversations", "대화 만들기", 0), h.create)
 	huma.Register(api, op("get-conversations", http.MethodGet, "/conversations", "내가 볼 수 있는 대화 목록 (최근에 바뀐 것부터)", 0), h.list)
 	huma.Register(api, op("get-conversation", http.MethodGet, "/conversations/{conversationId}", "대화 하나와 요청 기록", 0), h.get)
+	huma.Register(api, op("get-worklog", http.MethodGet, "/conversations/{conversationId}/worklog", "작업 기록 (JSON)", 0), h.worklog)
+	huma.Register(api, op("get-worklog-markdown", http.MethodGet, "/conversations/{conversationId}/worklog/markdown", "작업 기록 Markdown 파일 내려받기", 0), h.worklogMarkdown)
 	huma.Register(api, op("rename-conversation", http.MethodPatch, "/conversations/{conversationId}", "대화 이름 바꾸기", 0), h.rename)
 	huma.Register(api, op("delete-conversation", http.MethodDelete, "/conversations/{conversationId}", "대화 삭제", http.StatusNoContent), h.delete)
 }
@@ -194,4 +210,49 @@ func (h *Handler) delete(ctx context.Context, in *ConversationPath) (*struct{}, 
 		return nil, err
 	}
 	return nil, h.svc.Delete(ctx, id, userID)
+}
+
+// zone 은 tz 를 읽는다. 받았는지(received)도 준다: 못 받았으면 UTC 로 그리고 그렇다고 적는다.
+func zone(tz string) (loc *time.Location, received bool) {
+	if z := ZoneOf(tz); z != nil {
+		return z, true
+	}
+	return time.UTC, false
+}
+
+func (h *Handler) worklog(ctx context.Context, in *worklogInput) (*worklogOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := parse(in.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	z, _ := zone(in.TZ)
+	out, err := h.svc.Worklog(ctx, id, userID, z)
+	return &worklogOutput{Body: out}, err
+}
+
+func (h *Handler) worklogMarkdown(ctx context.Context, in *worklogInput) (*markdownOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := parse(in.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	z, received := zone(in.TZ)
+	w, err := h.svc.Worklog(ctx, id, userID, z)
+	if err != nil {
+		return nil, err
+	}
+	// Spring ContentDisposition.attachment().filename(name, UTF_8) 와 같은 글자 (Spring 7 로 찍어 봤다)
+	file := "worklog-" + id.String() + ".md"
+	return &markdownOutput{
+		ContentType:        "text/markdown;charset=UTF-8",
+		ContentDisposition: `attachment; filename="` + file + `"; filename*=UTF-8''` + file,
+		Body:               []byte(RenderWorklog(w, z, received)),
+	}, nil
 }

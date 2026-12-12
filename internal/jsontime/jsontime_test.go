@@ -42,3 +42,23 @@ func TestTime(t *testing.T) {
 	assert.Equal(t, 9*time.Hour+5*time.Minute, got.Duration)
 	assert.Error(t, json.Unmarshal([]byte(`"9시"`), &got))
 }
+
+// Jackson 3 로 직접 찍어 본 값과 같다.
+func TestInstant(t *testing.T) {
+	for in, want := range map[string]string{
+		"2026-11-04T12:49:19.153Z":          "2026-11-04T12:49:19.153Z",
+		"2026-11-04T12:49:19Z":              "2026-11-04T12:49:19Z",
+		"2026-11-04T12:49:19.12Z":           "2026-11-04T12:49:19.120Z",
+		"2026-11-04T12:49:19.123456Z":       "2026-11-04T12:49:19.123456Z",
+		"2026-11-04T12:49:19.1Z":            "2026-11-04T12:49:19.100Z",
+		"2026-11-04T21:49:19.0000001+09:00": "2026-11-04T12:49:19.000000100Z",
+	} {
+		p, err := time.Parse(time.RFC3339Nano, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := InstantAt(p).String(); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+}

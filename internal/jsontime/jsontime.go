@@ -76,3 +76,54 @@ func (t *Time) UnmarshalJSON(b []byte) error {
 func (Time) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{Type: "string", Description: "HH:mm 또는 HH:mm:ss (Kotlin LocalTime)", Pattern: `^\d{2}:\d{2}(:\d{2})?$`, Examples: []any{"09:00:00"}}
 }
+
+// Instant 는 시간대가 UTC(Z)로 붙은 시각이다 (Kotlin Instant). 작업 기록처럼 파일로 내보내는 값에 쓴다.
+//
+//	"2026-11-04T12:49:19Z"  "2026-11-04T12:49:19.120Z"  "2026-11-04T12:49:19.123456Z"
+//
+// Jackson 은 ISO_INSTANT 로 쓴다: 소수점이 0 이면 빼고, 아니면 3·6·9자리 묶음으로 쓴다(.1 → .100).
+// Go 의 ".999" 레이아웃은 뒤의 0 을 모두 지워 .1 이 되므로 직접 자릿수를 고른다.
+type Instant struct{ time.Time }
+
+// InstantAt 은 time.Time 을 Instant 로 바꾼다.
+func InstantAt(t time.Time) Instant { return Instant{t.UTC()} }
+
+// InstantPtr 는 nil 이면 nil 이다.
+func InstantPtr(t *time.Time) *Instant {
+	if t == nil {
+		return nil
+	}
+	i := InstantAt(*t)
+	return &i
+}
+
+// String 은 Jackson 과 같은 글자다.
+func (i Instant) String() string {
+	t := i.UTC()
+	layout := "2006-01-02T15:04:05"
+	switch ns := t.Nanosecond(); {
+	case ns == 0:
+	case ns%1_000_000 == 0:
+		layout += ".000"
+	case ns%1_000 == 0:
+		layout += ".000000"
+	default:
+		layout += ".000000000"
+	}
+	return t.Format(layout + "Z")
+}
+
+// MarshalJSON 은 String 을 JSON 문자열로 쓴다.
+func (i Instant) MarshalJSON() ([]byte, error) { return []byte(`"` + i.String() + `"`), nil }
+
+// UnmarshalJSON 은 RFC 3339 를 읽는다 (시험용).
+func (i *Instant) UnmarshalJSON(b []byte) error {
+	t, err := time.Parse(`"`+time.RFC3339Nano+`"`, string(b))
+	i.Time = t
+	return err
+}
+
+// Schema 는 OpenAPI 에 적을 모양이다.
+func (Instant) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: "string", Format: "date-time", Description: "UTC (Kotlin Instant)", Examples: []any{"2026-11-04T12:49:19.153Z"}}
+}

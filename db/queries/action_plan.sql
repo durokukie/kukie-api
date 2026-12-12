@@ -17,3 +17,6 @@ update tbl_action_plan set
     updated_at = $2
 where id = $1
 returning *;
+
+-- name: ListActionPlansByRuns :many
+select * from tbl_action_plan where run_id = any(@run_ids::uuid[]) order by created_at, id;

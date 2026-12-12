@@ -92,6 +92,46 @@ func (q *Queries) ListActionPlansByRun(ctx context.Context, runID uuid.UUID) ([]
 	return items, nil
 }
 
+const listActionPlansByRuns = `-- name: ListActionPlansByRuns :many
+select id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at from tbl_action_plan where run_id = any($1::uuid[]) order by created_at, id
+`
+
+func (q *Queries) ListActionPlansByRuns(ctx context.Context, runIds []uuid.UUID) ([]TblActionPlan, error) {
+	rows, err := q.db.Query(ctx, listActionPlansByRuns, runIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblActionPlan{}
+	for rows.Next() {
+		var i TblActionPlan
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.RunID,
+			&i.ToolCallID,
+			&i.ToolName,
+			&i.Status,
+			&i.Risk,
+			&i.Payload,
+			&i.RequestHash,
+			&i.Decision,
+			&i.ExecutionResult,
+			&i.FailureReason,
+			&i.AppliedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOpenActionPlanIDsByRun = `-- name: LockOpenActionPlanIDsByRun :many
 select id from tbl_action_plan
 where run_id = $1 and status in ('DRAFT', 'WAITING_APPROVAL', 'APPROVED', 'EXECUTING')

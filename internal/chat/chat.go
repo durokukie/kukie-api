@@ -2,7 +2,7 @@
 //
 // 옮긴 것: 화면이 쓰는 /conversations 만들기·목록·상세·이름 바꾸기·삭제 (Kotlin ChatController),
 // 에이전트가 쓰는 /internal/conversations·/internal/runs (Kotlin InternalChatController·InternalRunController).
-// 아직: 작업 기록(worklog).
+// 작업 기록 /conversations/{id}/worklog(JSON·Markdown)도 옮겼다.
 package chat
 
 import (
