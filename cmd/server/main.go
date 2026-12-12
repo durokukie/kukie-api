@@ -41,6 +41,9 @@ func run() error {
 	if cfg.Auth.GitHubClientID == "" {
 		logger.Warn("GITHUB_CLIENT_ID 가 없어 GitHub 로그인은 401 OAUTH_LOGIN_FAILED 를 줍니다")
 	}
+	if cfg.Internal.Token == "" {
+		logger.Warn("KUKIE_INTERNAL_TOKEN 이 없어 에이전트 내부 API(/internal/*)는 모두 401 INVALID_INTERNAL_TOKEN 을 줍니다")
+	}
 
 	// SIGINT(Ctrl+C)·SIGTERM(쿠버네티스가 파드를 끌 때)을 받으면 ctx 가 취소된다.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

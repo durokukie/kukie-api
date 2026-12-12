@@ -12,6 +12,59 @@ import (
 	"github.com/google/uuid"
 )
 
+const createChatRun = `-- name: CreateChatRun :one
+insert into tbl_chat_run (id, session_id, request_id, turn_no, kind, mode, status, input_text, requested_by,
+                          started_at, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, 'running', $7, $8, $9, $9, $9)
+returning id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by
+`
+
+type CreateChatRunParams struct {
+	ID          uuid.UUID
+	SessionID   uuid.UUID
+	RequestID   string
+	TurnNo      int32
+	Kind        string
+	Mode        string
+	InputText   *string
+	RequestedBy *uuid.UUID
+	StartedAt   time.Time
+}
+
+func (q *Queries) CreateChatRun(ctx context.Context, arg CreateChatRunParams) (TblChatRun, error) {
+	row := q.db.QueryRow(ctx, createChatRun,
+		arg.ID,
+		arg.SessionID,
+		arg.RequestID,
+		arg.TurnNo,
+		arg.Kind,
+		arg.Mode,
+		arg.InputText,
+		arg.RequestedBy,
+		arg.StartedAt,
+	)
+	var i TblChatRun
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.RequestID,
+		&i.TurnNo,
+		&i.Kind,
+		&i.Mode,
+		&i.Status,
+		&i.InputText,
+		&i.ResponsePayload,
+		&i.AgentMessages,
+		&i.UsageSummary,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestedBy,
+	)
+	return i, err
+}
+
 const createChatSession = `-- name: CreateChatSession :one
 
 insert into tbl_chat_session (id, user_id, cluster_id, title, context_name, namespace, cluster_fingerprint,
@@ -90,6 +143,19 @@ func (q *Queries) DeleteChatSession(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const existsChatSession = `-- name: ExistsChatSession :one
+
+select exists(select 1 from tbl_chat_session where id = $1)
+`
+
+// 에이전트가 쓰는 내부 API (Kotlin InternalChatController·InternalRunController)
+func (q *Queries) ExistsChatSession(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, existsChatSession, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const existsRunWithStatus = `-- name: ExistsRunWithStatus :one
 select exists(select 1 from tbl_chat_run where session_id = $1 and status = any($2::text[]))
 `
@@ -104,6 +170,50 @@ func (q *Queries) ExistsRunWithStatus(ctx context.Context, arg ExistsRunWithStat
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const getChatRunByRequest = `-- name: GetChatRunByRequest :one
+select id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by from tbl_chat_run where session_id = $1 and request_id = $2
+`
+
+type GetChatRunByRequestParams struct {
+	SessionID uuid.UUID
+	RequestID string
+}
+
+func (q *Queries) GetChatRunByRequest(ctx context.Context, arg GetChatRunByRequestParams) (TblChatRun, error) {
+	row := q.db.QueryRow(ctx, getChatRunByRequest, arg.SessionID, arg.RequestID)
+	var i TblChatRun
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.RequestID,
+		&i.TurnNo,
+		&i.Kind,
+		&i.Mode,
+		&i.Status,
+		&i.InputText,
+		&i.ResponsePayload,
+		&i.AgentMessages,
+		&i.UsageSummary,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestedBy,
+	)
+	return i, err
+}
+
+const getChatRunSessionID = `-- name: GetChatRunSessionID :one
+select session_id from tbl_chat_run where id = $1
+`
+
+func (q *Queries) GetChatRunSessionID(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getChatRunSessionID, id)
+	var session_id uuid.UUID
+	err := row.Scan(&session_id)
+	return session_id, err
 }
 
 const getChatSessionWithTeam = `-- name: GetChatSessionWithTeam :one
@@ -135,6 +245,93 @@ func (q *Queries) GetChatSessionWithTeam(ctx context.Context, id uuid.UUID) (Get
 		&i.TblChatSession.UpdatedAt,
 		&i.TblChatSession.RepoLinkState,
 		&i.TeamID,
+	)
+	return i, err
+}
+
+const getFirstRunWithStatus = `-- name: GetFirstRunWithStatus :one
+select id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by from tbl_chat_run where session_id = $1 and status = any($2::text[]) order by turn_no limit 1
+`
+
+type GetFirstRunWithStatusParams struct {
+	SessionID uuid.UUID
+	Statuses  []string
+}
+
+func (q *Queries) GetFirstRunWithStatus(ctx context.Context, arg GetFirstRunWithStatusParams) (TblChatRun, error) {
+	row := q.db.QueryRow(ctx, getFirstRunWithStatus, arg.SessionID, arg.Statuses)
+	var i TblChatRun
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.RequestID,
+		&i.TurnNo,
+		&i.Kind,
+		&i.Mode,
+		&i.Status,
+		&i.InputText,
+		&i.ResponsePayload,
+		&i.AgentMessages,
+		&i.UsageSummary,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestedBy,
+	)
+	return i, err
+}
+
+const getRepoLinkState = `-- name: GetRepoLinkState :one
+select repo_link_state from tbl_chat_session where id = $1
+`
+
+func (q *Queries) GetRepoLinkState(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getRepoLinkState, id)
+	var repo_link_state []byte
+	err := row.Scan(&repo_link_state)
+	return repo_link_state, err
+}
+
+const interruptChatRun = `-- name: InterruptChatRun :one
+update tbl_chat_run set
+    response_payload = case when response_payload ->> 'kind' = 'error' then response_payload
+                            else jsonb_build_object('kind', 'error', 'code', 'INTERRUPTED', 'message', $1::text,
+                                                    'http_status', 409) end,
+    status = 'interrupted',
+    finished_at = $2::timestamp,
+    updated_at = $2::timestamp
+where id = $3
+returning id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by
+`
+
+type InterruptChatRunParams struct {
+	Message string
+	Now     time.Time
+	ID      uuid.UUID
+}
+
+// 이미 오류 응답이 있으면 그 오류를 남긴다 (Kotlin ChatRun.interrupt).
+func (q *Queries) InterruptChatRun(ctx context.Context, arg InterruptChatRunParams) (TblChatRun, error) {
+	row := q.db.QueryRow(ctx, interruptChatRun, arg.Message, arg.Now, arg.ID)
+	var i TblChatRun
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.RequestID,
+		&i.TurnNo,
+		&i.Kind,
+		&i.Mode,
+		&i.Status,
+		&i.InputText,
+		&i.ResponsePayload,
+		&i.AgentMessages,
+		&i.UsageSummary,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestedBy,
 	)
 	return i, err
 }
@@ -187,6 +384,69 @@ func (q *Queries) ListChatSessionsVisibleTo(ctx context.Context, arg ListChatSes
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHistory = `-- name: ListHistory :many
+select id, agent_messages from (
+    select id, turn_no, agent_messages from tbl_chat_run
+    where session_id = $1 and status = 'completed' and agent_messages is not null
+    order by turn_no desc limit 100
+) recent order by turn_no
+`
+
+type ListHistoryRow struct {
+	ID            uuid.UUID
+	AgentMessages []byte
+}
+
+// 에이전트가 이어서 대화하려고 읽는 지난 대화. 끝난 run 중 최근 100개를 오래된 것부터.
+func (q *Queries) ListHistory(ctx context.Context, sessionID uuid.UUID) ([]ListHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listHistory, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHistoryRow{}
+	for rows.Next() {
+		var i ListHistoryRow
+		if err := rows.Scan(&i.ID, &i.AgentMessages); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOtherChatInputTexts = `-- name: ListOtherChatInputTexts :many
+select input_text from tbl_chat_run where session_id = $1 and kind = 'chat' and id <> $2
+`
+
+type ListOtherChatInputTextsParams struct {
+	SessionID uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) ListOtherChatInputTexts(ctx context.Context, arg ListOtherChatInputTextsParams) ([]*string, error) {
+	rows, err := q.db.Query(ctx, listOtherChatInputTexts, arg.SessionID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var input_text *string
+		if err := rows.Scan(&input_text); err != nil {
+			return nil, err
+		}
+		items = append(items, input_text)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -304,6 +564,34 @@ func (q *Queries) ListTurns(ctx context.Context, sessionID uuid.UUID) ([]ListTur
 	return items, nil
 }
 
+const lockChatRun = `-- name: LockChatRun :one
+select id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by from tbl_chat_run where id = $1 for update
+`
+
+func (q *Queries) LockChatRun(ctx context.Context, id uuid.UUID) (TblChatRun, error) {
+	row := q.db.QueryRow(ctx, lockChatRun, id)
+	var i TblChatRun
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.RequestID,
+		&i.TurnNo,
+		&i.Kind,
+		&i.Mode,
+		&i.Status,
+		&i.InputText,
+		&i.ResponsePayload,
+		&i.AgentMessages,
+		&i.UsageSummary,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestedBy,
+	)
+	return i, err
+}
+
 const lockChatSessionWithTeam = `-- name: LockChatSessionWithTeam :one
 select s.id, s.user_id, s.cluster_id, s.title, s.context_name, s.namespace, s.cluster_fingerprint, s.visibility, s.version, s.created_at, s.updated_at, s.repo_link_state, c.team_id
 from tbl_chat_session s join tbl_cluster c on c.id = s.cluster_id
@@ -338,6 +626,104 @@ func (q *Queries) LockChatSessionWithTeam(ctx context.Context, id uuid.UUID) (Lo
 	return i, err
 }
 
+const lockRunsBySessionAndStatus = `-- name: LockRunsBySessionAndStatus :many
+select id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by from tbl_chat_run where session_id = $1 and status = any($2::text[]) order by id for update
+`
+
+type LockRunsBySessionAndStatusParams struct {
+	SessionID uuid.UUID
+	Statuses  []string
+}
+
+func (q *Queries) LockRunsBySessionAndStatus(ctx context.Context, arg LockRunsBySessionAndStatusParams) ([]TblChatRun, error) {
+	rows, err := q.db.Query(ctx, lockRunsBySessionAndStatus, arg.SessionID, arg.Statuses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblChatRun{}
+	for rows.Next() {
+		var i TblChatRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.RequestID,
+			&i.TurnNo,
+			&i.Kind,
+			&i.Mode,
+			&i.Status,
+			&i.InputText,
+			&i.ResponsePayload,
+			&i.AgentMessages,
+			&i.UsageSummary,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RequestedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockRunsByStatus = `-- name: LockRunsByStatus :many
+select id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by from tbl_chat_run where status = $1 order by id for update
+`
+
+func (q *Queries) LockRunsByStatus(ctx context.Context, status string) ([]TblChatRun, error) {
+	rows, err := q.db.Query(ctx, lockRunsByStatus, status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblChatRun{}
+	for rows.Next() {
+		var i TblChatRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.RequestID,
+			&i.TurnNo,
+			&i.Kind,
+			&i.Mode,
+			&i.Status,
+			&i.InputText,
+			&i.ResponsePayload,
+			&i.AgentMessages,
+			&i.UsageSummary,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RequestedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const maxTurnNo = `-- name: MaxTurnNo :one
+select coalesce(max(turn_no), 0)::int from tbl_chat_run where session_id = $1
+`
+
+func (q *Queries) MaxTurnNo(ctx context.Context, sessionID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, maxTurnNo, sessionID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const renameChatSession = `-- name: RenameChatSession :one
 update tbl_chat_session set title = $2, version = version + 1 where id = $1
 returning id, user_id, cluster_id, title, context_name, namespace, cluster_fingerprint, visibility, version, created_at, updated_at, repo_link_state
@@ -367,4 +753,110 @@ func (q *Queries) RenameChatSession(ctx context.Context, arg RenameChatSessionPa
 		&i.RepoLinkState,
 	)
 	return i, err
+}
+
+const renameChatSessionFromFirstMessage = `-- name: RenameChatSessionFromFirstMessage :exec
+update tbl_chat_session set title = $2, version = version + 1, updated_at = $3 where id = $1
+`
+
+type RenameChatSessionFromFirstMessageParams struct {
+	ID        uuid.UUID
+	Title     string
+	UpdatedAt time.Time
+}
+
+// 첫 메시지로 짓는 제목. Kotlin 은 엔티티를 고쳐 updated_at 도 바뀐다 (화면 이름 바꾸기와 다르다).
+func (q *Queries) RenameChatSessionFromFirstMessage(ctx context.Context, arg RenameChatSessionFromFirstMessageParams) error {
+	_, err := q.db.Exec(ctx, renameChatSessionFromFirstMessage, arg.ID, arg.Title, arg.UpdatedAt)
+	return err
+}
+
+const touchChatSession = `-- name: TouchChatSession :exec
+update tbl_chat_session set version = version + 1, updated_at = $2 where id = $1
+`
+
+type TouchChatSessionParams struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// 새 요청이 들어오면 대화가 목록 맨 위로 올라간다 (Kotlin session.touch(): version + 1, updatedAt 갱신).
+func (q *Queries) TouchChatSession(ctx context.Context, arg TouchChatSessionParams) error {
+	_, err := q.db.Exec(ctx, touchChatSession, arg.ID, arg.UpdatedAt)
+	return err
+}
+
+const updateChatRun = `-- name: UpdateChatRun :one
+update tbl_chat_run set
+    response_payload = coalesce($1::jsonb, response_payload),
+    agent_messages = case when $2::jsonb is null then agent_messages
+                          else coalesce(agent_messages, '[]'::jsonb) || $2::jsonb end,
+    usage_summary = coalesce($3::jsonb, usage_summary),
+    status = coalesce($4::varchar, status),
+    finished_at = case when $4::varchar is null then finished_at
+                       when $4::varchar in ('running', 'awaiting_approval', 'recovery_required') then null
+                       else $5::timestamp end,
+    updated_at = $5::timestamp
+where id = $6
+returning id, session_id, request_id, turn_no, kind, mode, status, input_text, response_payload, agent_messages, usage_summary, started_at, finished_at, created_at, updated_at, requested_by
+`
+
+type UpdateChatRunParams struct {
+	ResponsePayload     []byte
+	AppendAgentMessages []byte
+	UsageSummary        []byte
+	Status              *string
+	Now                 time.Time
+	ID                  uuid.UUID
+}
+
+// 비어 있는(null) 칸은 그대로 둔다. agent_messages 는 뒤에 덧붙인다.
+// status 를 주면 끝난 상태일 때 finished_at 을 지금으로, 진행 상태면 null 로 (Kotlin ChatRun.changeStatus).
+func (q *Queries) UpdateChatRun(ctx context.Context, arg UpdateChatRunParams) (TblChatRun, error) {
+	row := q.db.QueryRow(ctx, updateChatRun,
+		arg.ResponsePayload,
+		arg.AppendAgentMessages,
+		arg.UsageSummary,
+		arg.Status,
+		arg.Now,
+		arg.ID,
+	)
+	var i TblChatRun
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.RequestID,
+		&i.TurnNo,
+		&i.Kind,
+		&i.Mode,
+		&i.Status,
+		&i.InputText,
+		&i.ResponsePayload,
+		&i.AgentMessages,
+		&i.UsageSummary,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequestedBy,
+	)
+	return i, err
+}
+
+const updateRepoLinkState = `-- name: UpdateRepoLinkState :execrows
+update tbl_chat_session set repo_link_state = $2 where id = $1
+`
+
+type UpdateRepoLinkStateParams struct {
+	ID            uuid.UUID
+	RepoLinkState []byte
+}
+
+// 제목과 같은 이유로 updated_at 을 건드리지 않는다.
+func (q *Queries) UpdateRepoLinkState(ctx context.Context, arg UpdateRepoLinkStateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateRepoLinkState, arg.ID, arg.RepoLinkState)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
