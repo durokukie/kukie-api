@@ -30,6 +30,8 @@ var (
 	planCode = regexp.MustCompile(`ap-\d{6}-\d{4}`)
 	ghToken  = regexp.MustCompile(`gh[su]_[0-9A-Za-z]+`)
 	hexNonce = regexp.MustCompile(`\b[0-9a-f]{32}\b`)
+	// 앱 넘겨주기 코드: 32바이트 base64url (패딩 없음). 문자열 전체가 그 모양일 때만 바꾼다
+	handoffCode = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 )
 
 // Normalizer 는 한 서버의 응답에서 매번 달라지는 값을 모양으로 바꾼다. 서버마다 하나씩 쓴다.
@@ -83,6 +85,7 @@ func (n *Normalizer) String(s string) string {
 	s = planCode.ReplaceAllString(s, "ap-<minute>")
 	s = ghToken.ReplaceAllString(s, "<github-token>")
 	s = hexNonce.ReplaceAllString(s, "<nonce>")
+	s = handoffCode.ReplaceAllString(s, "<handoff-code>")
 	return s
 }
 

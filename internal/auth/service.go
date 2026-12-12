@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/durokukie/kukie-api/internal/store"
 )
@@ -36,6 +37,8 @@ type Service struct {
 	tokens   *Tokens
 	sessions *SessionStore
 	github   ProfileFetcher
+	google   ProfileFetcher  // WithGoogle. 없으면 Google 로그인은 401 OAUTH_LOGIN_FAILED
+	handoff  goredis.Cmdable // WithHandoff
 	now      func() time.Time
 	// 이메일 로그인·비밀번호 재설정 (WithEmail)
 	codes  *verification.Store
@@ -56,11 +59,24 @@ const (
 	avatarURLMaxLength       = 500
 )
 
-// GitHubLogIn 은 GitHub 인가 코드로 로그인한다. 처음이면 가입시키고 signedUp=true 를 준다.
+// WithGoogle 은 Google 로그인을 붙인다.
+func (s *Service) WithGoogle(google ProfileFetcher) *Service {
+	s.google = google
+	return s
+}
+
+// OAuthLogIn 은 제공자(github·google) 인가 코드로 로그인한다. 처음이면 가입시키고 signedUp=true 를 준다.
 //
-// GitHub 호출은 트랜잭션 밖에서 한다. 동시 가입으로 유니크 제약이 부딪히면 다시 조회해 복구한다 (Kotlin 과 같다).
-func (s *Service) GitHubLogIn(ctx context.Context, code, redirectURI, codeVerifier string) (TokenPair, bool, error) {
-	profile, err := s.github.FetchProfile(ctx, code, redirectURI, codeVerifier)
+// 제공자 호출은 트랜잭션 밖에서 한다. 동시 가입으로 유니크 제약이 부딪히면 다시 조회해 복구한다 (Kotlin 과 같다).
+func (s *Service) OAuthLogIn(ctx context.Context, provider, code, redirectURI, codeVerifier string) (TokenPair, bool, error) {
+	fetcher := s.github
+	if provider == "google" {
+		fetcher = s.google
+	}
+	if fetcher == nil {
+		return TokenPair{}, false, ErrOAuthLogInFailed
+	}
+	profile, err := fetcher.FetchProfile(ctx, code, redirectURI, codeVerifier)
 	if err != nil {
 		return TokenPair{}, false, err
 	}
@@ -118,7 +134,7 @@ func (s *Service) createUser(ctx context.Context, q *store.Queries, p Profile, e
 		AvatarUrl: validAvatar(p.AvatarURL),
 		CreatedAt: s.now().UTC(),
 	}
-	if withGitHub {
+	if withGitHub && p.GitHubID > 0 {
 		taken, err := q.ExistsUserByGitHubID(ctx, &p.GitHubID)
 		if err != nil {
 			return store.TblUser{}, err
@@ -173,6 +189,8 @@ func (s *Service) applyProfile(ctx context.Context, q *store.Queries, u store.Tb
 		u.AvatarUrl = a
 	}
 	switch {
+	case p.GitHubID <= 0:
+		// Google 처럼 GitHub 계정이 없는 로그인은 연결을 건드리지 않는다 (Kotlin linkGitHubIfFree 의 profile.gitHub == null)
 	case u.GithubID != nil && *u.GithubID == p.GitHubID:
 		u.GithubLogin = ptr(truncate(p.GitHubLogin, githubLoginMaxLength)) // 계정명이 바뀌었을 수 있다
 	case u.GithubID == nil:

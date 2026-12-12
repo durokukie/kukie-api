@@ -613,6 +613,19 @@ components:
         - code
         - message
       type: object
+    ExchangeInputBody:
+      additionalProperties: true
+      properties:
+        code:
+          description: kukie://auth?code=… 로 받은 1회용 코드
+          type: string
+        codeVerifier:
+          description: 코드를 받을 때 맡긴 검증값의 원본 (PKCE verifier)
+          type: string
+      required:
+        - code
+        - codeVerifier
+      type: object
     FailInputBody:
       additionalProperties: true
       properties:
@@ -638,6 +651,28 @@ components:
       required:
         - hasGpu
         - fingerprint
+      type: object
+    HandoffCodeBody:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        expiresIn:
+          description: 초
+          format: int64
+          type: integer
+      required:
+        - code
+        - expiresIn
+      type: object
+    HandoffInputBody:
+      additionalProperties: true
+      properties:
+        codeChallenge:
+          description: 앱이 만든 PKCE 검증값 — base64url(sha256(verifier))
+          type: string
+      required:
+        - codeChallenge
       type: object
     HealthBody:
       additionalProperties: false
@@ -859,6 +894,23 @@ components:
             - "null"
       required:
         - keys
+      type: object
+    LinkInputBody:
+      additionalProperties: true
+      properties:
+        code:
+          description: GitHub 로부터 발급받은 인가 코드
+          type: string
+        codeVerifier:
+          description: PKCE code verifier. 연결에서는 필수 — 이 브라우저가 시작한 인가만 받는다
+          type: string
+        redirectUri:
+          description: 인가 코드를 발급받을 때 사용한 리다이렉트 URI
+          type: string
+      required:
+        - code
+        - redirectUri
+        - codeVerifier
       type: object
     LogInInputBody:
       additionalProperties: true
@@ -2664,6 +2716,63 @@ paths:
       summary: 쿠버네티스 readiness probe (종료 중이면 503)
       tags:
         - actuator
+  /auth/exchange:
+    post:
+      operationId: exchange-handoff-code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExchangeInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenBody"
+          description: OK
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 앱 넘겨주기 코드 + PKCE 원본 → 토큰 (쿠키도 굽는다)
+      tags:
+        - auth
+  /auth/handoff:
+    post:
+      operationId: issue-handoff-code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandoffInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HandoffCodeBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 앱 넘겨주기 코드 발급. 시스템 브라우저에서 로그인한 웹 페이지가 부른다
+      tags:
+        - auth
   /auth/login:
     post:
       operationId: log-in
@@ -2715,6 +2824,51 @@ paths:
       summary: 이 로그인(세션)만 끊고 쿠키를 지운다. 다른 창·기기는 그대로
       tags:
         - auth
+  /auth/oauth/github/link:
+    delete:
+      operationId: unlink-github-account
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: GitHub 연결 끊기
+      tags:
+        - auth
+    post:
+      operationId: link-github-account
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: GitHub 계정 연결 (다른 회원에 있던 연결은 이 회원으로 옮긴다)
+      tags:
+        - auth
   /auth/oauth/{provider}:
     post:
       operationId: oauth-log-in
@@ -2727,6 +2881,7 @@ paths:
             description: OAuth 제공자
             enum:
               - github
+              - google
             type: string
       requestBody:
         content:

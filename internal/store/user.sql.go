@@ -160,6 +160,40 @@ func (q *Queries) GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]TblUser
 	return items, nil
 }
 
+const linkUserGitHub = `-- name: LinkUserGitHub :one
+update tbl_user set github_id = $2, github_login = $3, updated_at = $4 where id = $1 returning id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at
+`
+
+type LinkUserGitHubParams struct {
+	ID          uuid.UUID
+	GithubID    *int64
+	GithubLogin *string
+	UpdatedAt   time.Time
+}
+
+func (q *Queries) LinkUserGitHub(ctx context.Context, arg LinkUserGitHubParams) (TblUser, error) {
+	row := q.db.QueryRow(ctx, linkUserGitHub,
+		arg.ID,
+		arg.GithubID,
+		arg.GithubLogin,
+		arg.UpdatedAt,
+	)
+	var i TblUser
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Password,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.GithubID,
+		&i.GithubLogin,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const lockUserByID = `-- name: LockUserByID :one
 select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where id = $1 for update
 `
@@ -181,6 +215,35 @@ func (q *Queries) LockUserByID(ctx context.Context, id uuid.UUID) (TblUser, erro
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const unlinkGitHubFromOthers = `-- name: UnlinkGitHubFromOthers :exec
+update tbl_user set github_id = null, github_login = null where github_id = $1 and id <> $2
+`
+
+type UnlinkGitHubFromOthersParams struct {
+	GithubID *int64
+	ID       uuid.UUID
+}
+
+// 회원이 직접 연결한 GitHub 계정이 다른 회원에 남아 있으면 뗀다 (Kotlin JPQL 일괄 update 라 updated_at 은 그대로다).
+func (q *Queries) UnlinkGitHubFromOthers(ctx context.Context, arg UnlinkGitHubFromOthersParams) error {
+	_, err := q.db.Exec(ctx, unlinkGitHubFromOthers, arg.GithubID, arg.ID)
+	return err
+}
+
+const unlinkUserGitHub = `-- name: UnlinkUserGitHub :exec
+update tbl_user set github_id = null, github_login = null, updated_at = $2 where id = $1
+`
+
+type UnlinkUserGitHubParams struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UnlinkUserGitHub(ctx context.Context, arg UnlinkUserGitHubParams) error {
+	_, err := q.db.Exec(ctx, unlinkUserGitHub, arg.ID, arg.UpdatedAt)
+	return err
 }
 
 const updateUserGitHubProfile = `-- name: UpdateUserGitHubProfile :one

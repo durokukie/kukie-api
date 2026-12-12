@@ -40,11 +40,12 @@ type Handler struct {
 	features config.Features
 	authn    *auth.Authenticator
 	accounts *Accounts
+	oauth    *auth.Service // GitHub 연결
 }
 
 // NewHandler 를 만든다.
-func NewHandler(db *pgxpool.Pool, features config.Features, authn *auth.Authenticator, accounts *Accounts) *Handler {
-	return &Handler{db: db, features: features, authn: authn, accounts: accounts}
+func NewHandler(db *pgxpool.Pool, features config.Features, authn *auth.Authenticator, accounts *Accounts, oauth *auth.Service) *Handler {
+	return &Handler{db: db, features: features, authn: authn, accounts: accounts, oauth: oauth}
 }
 
 type meOutput struct {
@@ -71,6 +72,35 @@ func (h *Handler) Register(api huma.API) {
 		Summary: "이름 바꾸기", Tags: []string{"user"}, Security: httpapi.Authenticated, Middlewares: authed}, h.updateMe)
 	huma.Register(api, huma.Operation{OperationID: "change-password", Method: http.MethodPut, Path: "/users/me/password",
 		Summary: "비밀번호 바꾸기", Tags: []string{"user"}, Security: httpapi.Authenticated, Middlewares: authed, DefaultStatus: http.StatusNoContent}, h.changePassword)
+	// 경로는 /auth 지만 응답이 UserResponse 라 여기 둔다 (auth 는 user 를 가져올 수 없다)
+	huma.Register(api, huma.Operation{OperationID: "link-github-account", Method: http.MethodPost, Path: "/auth/oauth/github/link",
+		Summary: "GitHub 계정 연결 (다른 회원에 있던 연결은 이 회원으로 옮긴다)", Tags: []string{"auth"},
+		Security: httpapi.Authenticated, Middlewares: authed}, h.linkGitHub)
+}
+
+type linkInput struct {
+	Body struct {
+		_            struct{} `json:"-" additionalProperties:"true"`
+		Code         string   `json:"code" doc:"GitHub 로부터 발급받은 인가 코드"`
+		RedirectURI  string   `json:"redirectUri" doc:"인가 코드를 발급받을 때 사용한 리다이렉트 URI"`
+		CodeVerifier string   `json:"codeVerifier" doc:"PKCE code verifier. 연결에서는 필수 — 이 브라우저가 시작한 인가만 받는다"`
+	}
+}
+
+func (h *Handler) linkGitHub(ctx context.Context, in *linkInput) (*meOutput, error) {
+	sub, ok := auth.UserFrom(ctx)
+	if !ok {
+		return nil, auth.ErrUnauthorized
+	}
+	b := in.Body
+	if err := validate.First(validate.NotBlank(b.Code), validate.NotBlank(b.RedirectURI), validate.NotBlank(b.CodeVerifier)); err != nil {
+		return nil, err
+	}
+	u, err := h.oauth.LinkGitHub(ctx, sub.UserID, b.Code, b.RedirectURI, b.CodeVerifier)
+	if err != nil {
+		return nil, err
+	}
+	return &meOutput{Body: UserResponse{ID: u.ID, Name: u.Name, Email: u.Email, HasPassword: u.Password != nil, GitHubLogin: u.GithubLogin}}, nil
 }
 
 type createInput struct {

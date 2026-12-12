@@ -28,8 +28,7 @@ func NewHandler(svc *Service, cookies *Cookies, authn *Authenticator) *Handler {
 // ---- 입력·출력 구조체. 필드 이름과 JSON 은 Kotlin DTO 와 같다 (camelCase). ----
 
 type oauthLogInInput struct {
-	// 지금은 github 만 받는다. google 은 아직 옮기지 않아 400 BAD_REQUEST 다 (Kotlin 에서 모르는 제공자와 같은 응답).
-	Provider string `path:"provider" enum:"github" doc:"OAuth 제공자"`
+	Provider string `path:"provider" enum:"github,google" doc:"OAuth 제공자"`
 	Body     struct {
 		_            struct{} `json:"-" additionalProperties:"true"`
 		Code         string   `json:"code" doc:"OAuth 제공자로부터 발급받은 인가 코드"`
@@ -115,6 +114,16 @@ func (h *Handler) Register(api huma.API) {
 	huma.Register(api, huma.Operation{OperationID: "reset-password", Method: http.MethodPost, Path: "/auth/password-reset",
 		Summary: "재설정 코드로 비밀번호 바꾸기", Tags: tags, DefaultStatus: http.StatusNoContent}, h.resetPassword)
 
+	authed := huma.Middlewares{h.authn.Required(api)}
+	huma.Register(api, huma.Operation{OperationID: "unlink-github-account", Method: http.MethodDelete, Path: "/auth/oauth/github/link",
+		Summary: "GitHub 연결 끊기", Tags: tags, Security: httpapi.Authenticated, Middlewares: authed,
+		DefaultStatus: http.StatusNoContent}, h.unlinkGitHub)
+	huma.Register(api, huma.Operation{OperationID: "issue-handoff-code", Method: http.MethodPost, Path: "/auth/handoff",
+		Summary: "앱 넘겨주기 코드 발급. 시스템 브라우저에서 로그인한 웹 페이지가 부른다", Tags: tags,
+		Security: httpapi.Authenticated, Middlewares: authed}, h.issueHandoffCode)
+	huma.Register(api, huma.Operation{OperationID: "exchange-handoff-code", Method: http.MethodPost, Path: "/auth/exchange",
+		Summary: "앱 넘겨주기 코드 + PKCE 원본 → 토큰 (쿠키도 굽는다)", Tags: tags}, h.exchangeHandoffCode)
+
 	huma.Register(api, huma.Operation{
 		OperationID: "oauth-log-in",
 		Method:      http.MethodPost,
@@ -152,7 +161,7 @@ func (h *Handler) oauthLogIn(ctx context.Context, in *oauthLogInInput) (*oauthLo
 	if in.Body.CodeVerifier != nil {
 		verifier = *in.Body.CodeVerifier
 	}
-	pair, signedUp, err := h.svc.GitHubLogIn(ctx, in.Body.Code, in.Body.RedirectURI, verifier)
+	pair, signedUp, err := h.svc.OAuthLogIn(ctx, in.Provider, in.Body.Code, in.Body.RedirectURI, verifier)
 	if err != nil {
 		return nil, err
 	}
@@ -228,4 +237,64 @@ func (h *Handler) resetPassword(ctx context.Context, in *resetPasswordInput) (*s
 		return nil, err
 	}
 	return nil, h.svc.ResetPassword(ctx, b.Email, b.VerificationCode, b.NewPassword)
+}
+
+type handoffInput struct {
+	Body struct {
+		_             struct{} `json:"-" additionalProperties:"true"`
+		CodeChallenge string   `json:"codeChallenge" doc:"앱이 만든 PKCE 검증값 — base64url(sha256(verifier))"`
+	}
+}
+
+// HandoffCodeBody 는 Kotlin HandoffCodeResponse 다.
+type HandoffCodeBody struct {
+	Code      string `json:"code"`
+	ExpiresIn int64  `json:"expiresIn" doc:"초"`
+}
+
+type handoffOutput struct {
+	Body HandoffCodeBody
+}
+
+type exchangeInput struct {
+	Body struct {
+		_            struct{} `json:"-" additionalProperties:"true"`
+		Code         string   `json:"code" doc:"kukie://auth?code=… 로 받은 1회용 코드"`
+		CodeVerifier string   `json:"codeVerifier" doc:"코드를 받을 때 맡긴 검증값의 원본 (PKCE verifier)"`
+	}
+}
+
+func (h *Handler) unlinkGitHub(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	sub, ok := UserFrom(ctx)
+	if !ok {
+		return nil, ErrUnauthorized
+	}
+	return nil, h.svc.UnlinkGitHub(ctx, sub.UserID)
+}
+
+func (h *Handler) issueHandoffCode(ctx context.Context, in *handoffInput) (*handoffOutput, error) {
+	sub, ok := UserFrom(ctx)
+	if !ok {
+		return nil, ErrUnauthorized
+	}
+	if err := validate.First(validate.NotBlank(in.Body.CodeChallenge)); err != nil {
+		return nil, err
+	}
+	code, err := h.svc.IssueHandoffCode(ctx, sub.UserID, in.Body.CodeChallenge)
+	if err != nil {
+		return nil, err
+	}
+	return &handoffOutput{Body: HandoffCodeBody{Code: code, ExpiresIn: int64(HandoffTTL.Seconds())}}, nil
+}
+
+func (h *Handler) exchangeHandoffCode(ctx context.Context, in *exchangeInput) (*tokenOutput, error) {
+	if err := validate.First(validate.NotBlank(in.Body.Code), validate.NotBlank(in.Body.CodeVerifier)); err != nil {
+		return nil, err
+	}
+	pair, err := h.svc.ExchangeHandoffCode(ctx, in.Body.Code, in.Body.CodeVerifier)
+	if err != nil {
+		return nil, err
+	}
+	return &tokenOutput{SetCookie: h.cookies.Issue(pair.AccessToken, pair.RefreshToken),
+		Body: TokenBody(pair)}, nil
 }

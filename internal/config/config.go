@@ -117,6 +117,9 @@ type Auth struct {
 	// GitHubClientID·Secret 은 GitHub OAuth 앱 값이다 (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET).
 	GitHubClientID     string
 	GitHubClientSecret string
+	// GoogleClientID·Secret 은 Google OAuth 값이다 (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET). 없으면 Google 로그인은 401.
+	GoogleClientID     string
+	GoogleClientSecret string
 }
 
 // Validate 는 서버를 띄울 때만 부른다 (migrate 명령은 JWT 가 필요 없다).
@@ -237,6 +240,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		JWTSecret:          getenv("JWT_SECRET"),
 		GitHubClientID:     env("GITHUB_CLIENT_ID", ""),
 		GitHubClientSecret: env("GITHUB_CLIENT_SECRET", ""),
+		GoogleClientID:     env("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret: env("GOOGLE_CLIENT_SECRET", ""),
 	}
 	if cfg.Auth.AccessTTL, err = springDuration(env("JWT_ACCESS_TOKEN_EXPIRATION", "30m")); err != nil {
 		errs = append(errs, fmt.Errorf("JWT_ACCESS_TOKEN_EXPIRATION: %w", err))
