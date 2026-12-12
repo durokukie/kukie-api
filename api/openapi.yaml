@@ -5360,6 +5360,27 @@ paths:
       tags:
         - user
   /users/me:
+    delete:
+      operationId: delete-me
+      responses:
+        "204":
+          description: No Content
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 탈퇴 (혼자인 팀은 같이 지우고 회원 행은 익명화한다)
+      tags:
+        - user
     get:
       operationId: get-me
       responses:

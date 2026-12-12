@@ -41,6 +41,15 @@ type Handler struct {
 	authn    *auth.Authenticator
 	accounts *Accounts
 	oauth    *auth.Service // GitHub 연결
+	// 탈퇴 (WithWithdrawal)
+	withdrawal *Withdrawal
+	cookies    *auth.Cookies
+}
+
+// WithWithdrawal 은 DELETE /users/me 를 붙인다.
+func (h *Handler) WithWithdrawal(w *Withdrawal, cookies *auth.Cookies) *Handler {
+	h.withdrawal, h.cookies = w, cookies
+	return h
 }
 
 // NewHandler 를 만든다.
@@ -72,6 +81,9 @@ func (h *Handler) Register(api huma.API) {
 		Summary: "이름 바꾸기", Tags: []string{"user"}, Security: httpapi.Authenticated, Middlewares: authed}, h.updateMe)
 	huma.Register(api, huma.Operation{OperationID: "change-password", Method: http.MethodPut, Path: "/users/me/password",
 		Summary: "비밀번호 바꾸기", Tags: []string{"user"}, Security: httpapi.Authenticated, Middlewares: authed, DefaultStatus: http.StatusNoContent}, h.changePassword)
+	huma.Register(api, huma.Operation{OperationID: "delete-me", Method: http.MethodDelete, Path: "/users/me",
+		Summary: "탈퇴 (혼자인 팀은 같이 지우고 회원 행은 익명화한다)", Tags: []string{"user"}, Security: httpapi.Authenticated,
+		Middlewares: authed, DefaultStatus: http.StatusNoContent}, h.deleteMe)
 	// 경로는 /auth 지만 응답이 UserResponse 라 여기 둔다 (auth 는 user 를 가져올 수 없다)
 	huma.Register(api, huma.Operation{OperationID: "link-github-account", Method: http.MethodPost, Path: "/auth/oauth/github/link",
 		Summary: "GitHub 계정 연결 (다른 회원에 있던 연결은 이 회원으로 옮긴다)", Tags: []string{"auth"},
@@ -211,4 +223,19 @@ func (h *Handler) getMe(ctx context.Context, _ *struct{}) (*meOutput, error) {
 		ServingEnabled: &h.features.Serving,
 		HostingEnabled: &h.features.Hosting,
 	}}, nil
+}
+
+type clearCookiesOutput struct {
+	SetCookie []http.Cookie `header:"Set-Cookie"`
+}
+
+func (h *Handler) deleteMe(ctx context.Context, _ *struct{}) (*clearCookiesOutput, error) {
+	sub, ok := auth.UserFrom(ctx)
+	if !ok {
+		return nil, auth.ErrUnauthorized
+	}
+	if err := h.withdrawal.Withdraw(ctx, sub.UserID); err != nil {
+		return nil, err
+	}
+	return &clearCookiesOutput{SetCookie: h.cookies.Clear()}, nil
 }

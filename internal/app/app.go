@@ -119,7 +119,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		APIDocs: cfg.APIDocs,
 		Modules: []httpapi.Module{
 			auth.NewHandler(authSvc, cookies, authn),
-			user.NewHandler(pool, cfg.Features, authn, user.NewAccounts(pool, codes, mailer), authSvc),
+			user.NewHandler(pool, cfg.Features, authn, user.NewAccounts(pool, codes, mailer), authSvc).
+				WithWithdrawal(user.NewWithdrawal(pool, sessions), cookies),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,
