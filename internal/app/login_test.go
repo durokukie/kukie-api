@@ -168,7 +168,7 @@ func TestGitHubLoginFlow(t *testing.T) {
 	rec = c.do("POST", "/auth/oauth/github", `{"code":"bad","redirectUri":"x"}`)
 	assert.Equal(t, 401, rec.Code)
 	assert.Equal(t, "OAUTH_LOGIN_FAILED", decode[map[string]string](t, rec)["code"])
-	assert.Equal(t, 400, c.do("POST", "/auth/oauth/google", `{"code":"x","redirectUri":"x"}`).Code, "google 은 아직 옮기지 않았다")
+	assert.Equal(t, 400, c.do("POST", "/auth/oauth/kakao", `{"code":"x","redirectUri":"x"}`).Code, "모르는 제공자")
 	assert.Equal(t, 400, c.do("POST", "/auth/oauth/github", `{"code":"  ","redirectUri":"x"}`).Code, "@NotBlank 처럼 공백만 있는 값은 거절")
 	assert.Equal(t, 401, c.do("POST", "/auth/refresh", "").Code, "본문도 쿠키도 없으면 UNAUTHORIZED")
 
