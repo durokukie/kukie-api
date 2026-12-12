@@ -321,6 +321,38 @@ func (q *Queries) LockChatSessionIDsByCluster(ctx context.Context, clusterID uui
 	return items, nil
 }
 
+const lockCluster = `-- name: LockCluster :one
+select id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at from tbl_cluster where id = $1 for update
+`
+
+// 에이전트가 확인한 상태·GPU 를 적기 전에 잠그고 지문을 대조한다 (그 사이 kubeconfig 가 바뀌었으면 옛 연결의 결과다).
+func (q *Queries) LockCluster(ctx context.Context, id uuid.UUID) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, lockCluster, id)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
+}
+
 const lockClusterID = `-- name: LockClusterID :one
 select id from tbl_cluster where id = $1 for update
 `
@@ -366,6 +398,86 @@ func (q *Queries) ReplaceClusterConnection(ctx context.Context, arg ReplaceClust
 		arg.Fingerprint,
 		arg.UpdatedAt,
 	)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
+}
+
+const updateClusterCheck = `-- name: UpdateClusterCheck :one
+update tbl_cluster set status = $2, last_checked_at = $3, updated_at = $4 where id = $1 returning id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at
+`
+
+type UpdateClusterCheckParams struct {
+	ID            uuid.UUID
+	Status        string
+	LastCheckedAt *time.Time
+	UpdatedAt     time.Time
+}
+
+func (q *Queries) UpdateClusterCheck(ctx context.Context, arg UpdateClusterCheckParams) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, updateClusterCheck,
+		arg.ID,
+		arg.Status,
+		arg.LastCheckedAt,
+		arg.UpdatedAt,
+	)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
+}
+
+const updateClusterGpu = `-- name: UpdateClusterGpu :one
+update tbl_cluster set has_gpu = $2, updated_at = $3 where id = $1 returning id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at
+`
+
+type UpdateClusterGpuParams struct {
+	ID        uuid.UUID
+	HasGpu    *bool
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UpdateClusterGpu(ctx context.Context, arg UpdateClusterGpuParams) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, updateClusterGpu, arg.ID, arg.HasGpu, arg.UpdatedAt)
 	var i TblCluster
 	err := row.Scan(
 		&i.ID,

@@ -83,14 +83,17 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		logger.Warn("GITHUB_APP_ID·GITHUB_APP_PRIVATE_KEY 가 없어 GitOps 의 GitHub 호출은 502 GITHUB_UNAVAILABLE 을 줍니다")
 	}
 	addresses := cluster.NewAddressChecker(cfg.Cluster.AllowLocal)
+	// EKS·OKE 클러스터의 토큰: 서버가 읽을 때(보고서 지표)와 에이전트에 줄 때(연결 정보) 같이 쓴다
+	clusterTokens := map[string]cluster.TokenSource{
+		"EKS": cluster.NewEKSTokens(store.New(pool), issuer, cfg.Cluster.AWSRegion),
+		"OKE": cluster.NewOKETokens(store.New(pool), cipher, issuer),
+	}
+	clusterSvc := cluster.NewService(pool, logger, cipher, addresses)
 	reports := report.NewGenerator(pool, outline.New(outline.Config{
 		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
 		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},
 		OpenAIModel: cfg.AI.ReportOpenAIModel, ClaudeModel: cfg.AI.ReportClaudeModel, Effort: cfg.AI.ReportEffort,
-	}, rdb.Client, logger), report.NewPrometheusReader(cluster.NewHTTPAPI(cipher, addresses, map[string]cluster.TokenSource{
-		"EKS": cluster.NewEKSTokens(store.New(pool), issuer, cfg.Cluster.AWSRegion),
-		"OKE": cluster.NewOKETokens(store.New(pool), cipher, issuer),
-	}), logger), logger)
+	}, rdb.Client, logger), report.NewPrometheusReader(cluster.NewHTTPAPI(cipher, addresses, clusterTokens), logger), logger)
 	gitopsSvc := gitops.NewService(pool, rdb.Client, githubApp, gitops.Config{JWTSecret: cfg.Auth.JWTSecret, Slug: cfg.GitHubApp.Slug,
 		GitHubWebURL: cfg.GitHubApp.WebURL, WebAppURL: cfg.WebAppURL}, logger)
 
@@ -105,7 +108,10 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,
-			cluster.NewHandler(cluster.NewService(pool, logger, cipher, addresses), authn),
+			cluster.NewHandler(clusterSvc, authn, cluster.ParseEgress(cfg.Cluster.EgressCIDRs)),
+			cluster.NewInternalHandler(clusterSvc, internal, authn, clusterTokens),
+			llm.NewHandler(llm.Targets{Redis: rdb.Client, Logger: logger,
+				Config: llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel}}, internal),
 			chat.NewHandler(chatSvc, authn),
 			chat.NewInternalHandler(chatSvc, authn, internal),
 			actionplan.NewInternalHandler(planSvc, internal),

@@ -16,13 +16,14 @@ import (
 
 // Handler 는 /clusters 경로 묶음이다.
 type Handler struct {
-	svc   *Service
-	authn *auth.Authenticator
+	egressCIDRs []string
+	svc         *Service
+	authn       *auth.Authenticator
 }
 
 // NewHandler 를 만든다.
-func NewHandler(svc *Service, authn *auth.Authenticator) *Handler {
-	return &Handler{svc: svc, authn: authn}
+func NewHandler(svc *Service, authn *auth.Authenticator, egressCIDRs []string) *Handler {
+	return &Handler{svc: svc, authn: authn, egressCIDRs: egressCIDRs}
 }
 
 // ClusterPath 는 {clusterId} 경로다. 다른 입력에 끼워 넣으므로 공개 타입이다.
@@ -84,10 +85,17 @@ func (h *Handler) Register(api huma.API) {
 	}
 	huma.Register(api, op("register-cluster", http.MethodPost, "/clusters", "kubeconfig 로 클러스터 등록 (팀 관리자)", 0), h.register)
 	huma.Register(api, op("get-clusters", http.MethodGet, "/clusters", "클러스터 목록", 0), h.list)
+	huma.Register(api, op("get-cluster-egress", http.MethodGet, "/clusters/egress", "고객이 클러스터 API 허용 목록에 넣을 Kukie 나가는 주소", 0), h.egress)
 	huma.Register(api, op("get-cluster", http.MethodGet, "/clusters/{clusterId}", "클러스터 하나. 남의 팀 것은 404", 0), h.get)
 	huma.Register(api, op("get-cluster-conversation-count", http.MethodGet, "/clusters/{clusterId}/conversations/count", "이 클러스터를 쓰는 대화 수 (관리자)", 0), h.count)
 	huma.Register(api, op("update-cluster", http.MethodPatch, "/clusters/{clusterId}", "이름·namespace 바꾸기 (관리자)", 0), h.update)
 	huma.Register(api, op("delete-cluster", http.MethodDelete, "/clusters/{clusterId}", "클러스터 삭제 (관리자)", http.StatusNoContent), h.delete)
+}
+
+type egressOutput struct{ Body EgressResponse }
+
+func (h *Handler) egress(context.Context, *struct{}) (*egressOutput, error) {
+	return &egressOutput{Body: EgressResponse{EgressCidrs: h.egressCIDRs}}, nil
 }
 
 func me(ctx context.Context) (uuid.UUID, error) {

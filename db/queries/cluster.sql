@@ -68,3 +68,13 @@ set name = $2, default_namespace = $3, api_server = $4, ca_data = $5, insecure =
     fingerprint = $8, status = 'disconnected', has_gpu = null, updated_at = $9
 where id = $1
 returning *;
+
+-- name: LockCluster :one
+-- 에이전트가 확인한 상태·GPU 를 적기 전에 잠그고 지문을 대조한다 (그 사이 kubeconfig 가 바뀌었으면 옛 연결의 결과다).
+select * from tbl_cluster where id = $1 for update;
+
+-- name: UpdateClusterCheck :one
+update tbl_cluster set status = $2, last_checked_at = $3, updated_at = $4 where id = $1 returning *;
+
+-- name: UpdateClusterGpu :one
+update tbl_cluster set has_gpu = $2, updated_at = $3 where id = $1 returning *;
