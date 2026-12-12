@@ -127,6 +127,12 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 15회차 — 2026-12-12, PR #40 (호스팅: 앱·로그·DB 내보내기·에이전트 로그인)
+
+- 실행: [48972483150](https://github.com/durokukie/kukie-api/actions/runs/48972483150). 같음 427 · 알고 받아들인 차이 1 · **다름 0**. 옮긴 경로 135 / 185.
+- 서버마다 가짜 S3·SQS 를 `AWS_ENDPOINT_URL_S3`·`_SQS` 로 붙였다. Kotlin(Java SDK)도 주소가 IP 이고 버킷 이름에 밑줄이 있으면 경로 방식으로 부른다. 큐에 들어온 명령은 `Inspect` 로 비교한다.
+- 첫 실행에서 고친 것: ① 명령의 `@JsonInclude(NON_NULL)` 은 명령 자체의 칸에만 걸려 `owner.type`·`repo.id` 의 null 은 쓴다 — Go 도 쓰게. ② 신청 본문의 `agreed` 가 빠지면 Kotlin 은 false 가 아니라 400 `BAD_REQUEST` 다. ③ 에이전트 키 응답은 `text/plain` (charset 없음). ④ 타입 이름을 바꾸다 오류 문구의 "GitHub App" 이 바뀐 것.
+
 ### 9~14회차 — 2026-12-12, PR #31~#37 (계정, Oracle·AWS 연결)
 
 PR 마다 마지막 실행만 적는다. 모두 **다름 0** 이다.
