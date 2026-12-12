@@ -449,7 +449,7 @@ func TestModelFavorites(t *testing.T) {
 		first, h := clusterOf("ADMIN")
 		var teamID, by uuid.UUID
 		require.NoError(t, a.pool.QueryRow(t.Context(), `select team_id, registered_by from tbl_cluster where id = $1`, first).Scan(&teamID, &by))
-		second := a.cluster(t, teamID, by, "second", "GENERIC", "default")
+		second := a.cluster(t, teamID, by, "second", "GENERIC", "second")
 		models(t, "PUT", first, `{"model":"Qwen/Qwen3-32B"}`, h)
 		assert.Empty(t, models(t, "GET", second, "", h))
 	})

@@ -35,6 +35,7 @@ func New(d Deps) (*echo.Echo, huma.API) {
 
 	e.Use(middleware.Recover())
 	e.Use(requestLogger(d.Logger))
+	e.Use(springRFD())
 
 	api := humaecho.New(e, humaConfig(d.APIDocs))
 	d.Health.register(api)
