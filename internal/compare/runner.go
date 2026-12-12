@@ -31,7 +31,7 @@ type Target struct {
 	AWS *testsupport.FakeAWS
 	// Hosting 은 이 서버만 쓰는 가짜 호스팅 상태 버킷(S3)·명령 큐(SQS)다.
 	Hosting *testsupport.FakeHostingAWS
-	// Kube 는 이 서버의 EKS 가 가리키는 가짜 Kubernetes API 다 (사전 검사 Job·Pod).
+	// Kube 는 이 서버의 EKS prod 가 가리키는 가짜 Kubernetes API 다 (사전 검사 Job·Pod, ServedModel, 모델 대화).
 	Kube   *testsupport.FakeKubernetes
 	Cipher *cluster.Cipher
 	Tokens map[string]string // 회원 이름 → access token
@@ -190,7 +190,7 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 			// 호스팅 에이전트 로그인 코드·pollToken 과 에이전트 배포 id 도 서버마다 다른 난수다
 			if installCode.MatchString(t.Vars[name]) || externalID.MatchString(t.Vars[name]) || loginCode.MatchString(t.Vars[name]) ||
 				pollToken.MatchString(t.Vars[name]) || deployID.MatchString(t.Vars[name]) ||
-				precheckJob.MatchString(t.Vars[name]) {
+				precheckJob.MatchString(t.Vars[name]) || measureRequest.MatchString(t.Vars[name]) {
 				t.Replace[t.Vars[name]] = "<" + name + ">"
 			}
 		}
@@ -292,6 +292,9 @@ var (
 
 // precheckJob 은 사전 검사 Job 이름(kukie-gpu-precheck-<epoch 초>) 모양이다.
 var precheckJob = regexp.MustCompile(`^kukie-gpu-precheck-[0-9]+$`)
+
+// measureRequest 는 측정 요청 값(m-<epoch 초>) 모양이다.
+var measureRequest = regexp.MustCompile(`^m-[0-9]{9,}$`)
 
 var digits = regexp.MustCompile(`\d+(\.\d+)?`)
 

@@ -140,12 +140,16 @@ func run() error {
 	}
 	// 서버마다 가짜 AWS(STS·EKS). 두 서버 모두 AWS SDK 표준 변수 AWS_ENDPOINT_URL_STS·_EKS 로 이 주소를 부른다.
 	// EKS 클러스터 prod 의 API 서버는 위의 가짜 Kubernetes API 다
+	// EKS 의 API 서버는 서버마다 따로 둔다: 모델 띄우기·사전 검사가 쓰는 ServedModel·Job 이 서로 섞이지 않게
 	kotlinAWS, goAWS := testsupport.StartFakeAWS(), testsupport.StartFakeAWS()
 	defer kotlinAWS.Close()
 	defer goAWS.Close()
-	for _, f := range []*testsupport.FakeAWS{kotlinAWS, goAWS} {
+	kotlinEKS, goEKS := testsupport.StartFakeKubernetes("compare-cluster-token"), testsupport.StartFakeKubernetes("compare-cluster-token")
+	defer kotlinEKS.Close()
+	defer goEKS.Close()
+	for f, k := range map[*testsupport.FakeAWS]*testsupport.FakeKubernetes{kotlinAWS: kotlinEKS, goAWS: goEKS} {
 		f.Do(func(f *testsupport.FakeAWS) {
-			f.Clusters["ap-northeast-2"] = []testsupport.FakeEKSCluster{{Name: "prod", Status: "ACTIVE", Version: "1.33", Endpoint: kube.URL, CAData: kube.CAData}}
+			f.Clusters["ap-northeast-2"] = []testsupport.FakeEKSCluster{{Name: "prod", Status: "ACTIVE", Version: "1.33", Endpoint: k.URL, CAData: k.CAData}}
 		})
 	}
 	// 서버마다 가짜 호스팅 상태 버킷(S3)·명령 큐(SQS). 두 서버 모두 AWS SDK 표준 변수 AWS_ENDPOINT_URL_S3·_SQS 로 이 주소(127.0.0.1)를 부른다.
@@ -233,19 +237,19 @@ func run() error {
 		}
 	}
 	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM, oci *testsupport.FakeOCIDomain, fakeAWS *testsupport.FakeAWS,
-		fakeHosting *testsupport.FakeHostingAWS) (*compare.Target, error) {
+		fakeHosting *testsupport.FakeHostingAWS, eksKube *testsupport.FakeKubernetes) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, AWS: fakeAWS, Hosting: fakeHosting, Kube: kube, Cipher: cipher, Tokens: tokens,
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, AWS: fakeAWS, Hosting: fakeHosting, Kube: eksKube, Cipher: cipher, Tokens: tokens,
 			Vars: map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token,
 				"realServer": *realServer, "realCA": *realCA, "realToken": *realToken},
 			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>",
-				hf.URL: "<fake-huggingface>", fakeHosting.URL: "<fake-s3>"}}, err
+				hf.URL: "<fake-huggingface>", fakeHosting.URL: "<fake-s3>", eksKube.URL: "<fake-eks-kubernetes>", eksKube.CAData: "<fake-eks-ca>"}}, err
 	}
-	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI, kotlinAWS, kotlinHosting)
+	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI, kotlinAWS, kotlinHosting, kotlinEKS)
 	if err != nil {
 		return err
 	}
-	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM, goOCI, goAWS, goHosting)
+	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM, goOCI, goAWS, goHosting, goEKS)
 	if err != nil {
 		return err
 	}
@@ -254,7 +258,7 @@ func run() error {
 		steps = compare.WithRealPrometheus(steps)
 	}
 	results := compare.Run(ctx, kotlin, golang, steps, compare.Fixed())
-	logger.Info("가짜 Kubernetes 가 OKE·EKS 토큰으로 받은 요청", "oke", kube.OKECalls(), "eks", kube.EKSCalls())
+	logger.Info("가짜 Kubernetes 가 OKE·EKS 토큰으로 받은 요청", "oke", kube.OKECalls(), "kotlinEKS", kotlinEKS.EKSCalls(), "goEKS", goEKS.EKSCalls())
 
 	// 5. 결과 (+ 경로 지도)
 	text := compare.Report(results)

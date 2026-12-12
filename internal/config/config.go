@@ -173,6 +173,16 @@ type Cluster struct {
 type GPU struct {
 	// PrecheckImage 는 사전 검사 Job 의 이미지다 (CLUSTER_GPU_PRECHECKIMAGE). 고객 클러스터가 받을 수 있는지도 같이 본다.
 	PrecheckImage string
+	// EngineImage·EngineArgs 는 서버가 만드는 ServedModel 의 엔진이다 (CLUSTER_GPU_ENGINEIMAGE, CLUSTER_GPU_ENGINEARGS 쉼표로 나눔).
+	EngineImage string
+	EngineArgs  []string
+	// ChatTimeout 은 대화 하나의 응답 전체 시간 상한이다 (CLUSTER_GPU_CHATTIMEOUT, 기본 PT10M).
+	ChatTimeout time.Duration
+	// ChatHeartbeat 는 말이 없는 동안 보내는 keep-alive 간격이다 (CLUSTER_GPU_CHATHEARTBEAT, 기본 PT5S).
+	// CloudFront origin_read_timeout(60초)보다 짧아야 한다.
+	ChatHeartbeat time.Duration
+	// ChatMaxStreams 는 서버 한 대가 동시에 옮기는 대화 수다 (CLUSTER_GPU_CHATMAXSTREAMS, 기본 32).
+	ChatMaxStreams int
 }
 
 // HuggingFace 는 GPU 화면의 모델 후보를 받아 오는 허깅페이스 API 다 (Kotlin HuggingFaceProperties, hugging-face.*).
@@ -386,6 +396,28 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		"curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69")
 	if !digestPinned.MatchString(cfg.Cluster.GPU.PrecheckImage) {
 		errs = append(errs, fmt.Errorf("CLUSTER_GPU_PRECHECKIMAGE 는 @sha256:<64자> 로 고정해야 합니다: %q", cfg.Cluster.GPU.PrecheckImage))
+	}
+	cfg.Cluster.GPU.EngineImage = env("CLUSTER_GPU_ENGINEIMAGE",
+		"vllm/vllm-openai:v0.32.0@sha256:6ee133356d49ed24cee03dd0cda3d3980279a11c107ce3e752c89e76540f41c9")
+	if !digestPinned.MatchString(cfg.Cluster.GPU.EngineImage) {
+		errs = append(errs, fmt.Errorf("CLUSTER_GPU_ENGINEIMAGE 는 @sha256:<64자> 로 고정해야 합니다: %q", cfg.Cluster.GPU.EngineImage))
+	}
+	for _, a := range strings.Split(env("CLUSTER_GPU_ENGINEARGS", "--max-model-len,16384,--gpu-memory-utilization,0.92"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			cfg.Cluster.GPU.EngineArgs = append(cfg.Cluster.GPU.EngineArgs, a)
+		}
+	}
+	if len(cfg.Cluster.GPU.EngineArgs) == 0 {
+		errs = append(errs, errors.New("CLUSTER_GPU_ENGINEARGS 가 비어 있습니다"))
+	}
+	if cfg.Cluster.GPU.ChatTimeout, err = springDuration(env("CLUSTER_GPU_CHATTIMEOUT", "PT10M")); err != nil {
+		errs = append(errs, fmt.Errorf("CLUSTER_GPU_CHATTIMEOUT: %w", err))
+	}
+	if cfg.Cluster.GPU.ChatHeartbeat, err = springDuration(env("CLUSTER_GPU_CHATHEARTBEAT", "PT5S")); err != nil || cfg.Cluster.GPU.ChatHeartbeat <= 0 {
+		errs = append(errs, fmt.Errorf("CLUSTER_GPU_CHATHEARTBEAT 는 0 보다 긴 기간이어야 합니다: %q", getenv("CLUSTER_GPU_CHATHEARTBEAT")))
+	}
+	if cfg.Cluster.GPU.ChatMaxStreams, err = strconv.Atoi(env("CLUSTER_GPU_CHATMAXSTREAMS", "32")); err != nil || cfg.Cluster.GPU.ChatMaxStreams < 1 {
+		errs = append(errs, fmt.Errorf("CLUSTER_GPU_CHATMAXSTREAMS 는 1 이상이어야 합니다: %q", getenv("CLUSTER_GPU_CHATMAXSTREAMS")))
 	}
 	cfg.HuggingFace = HuggingFace{APIURL: env("HUGGINGFACE_APIURL", "https://huggingface.co/api"), Token: getenv("HF_TOKEN")}
 	if strings.TrimSpace(cfg.HuggingFace.APIURL) == "" {

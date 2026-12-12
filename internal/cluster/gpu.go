@@ -79,6 +79,13 @@ func precheckState(state string) PrecheckResponse {
 type GPUSettings struct {
 	PrecheckImage string
 	WebAppURL     string
+	// EngineImage·EngineArgs 는 서버가 만드는 ServedModel 의 엔진이다.
+	EngineImage string
+	EngineArgs  []string
+	// ChatTimeout 은 대화 하나의 응답 전체 시간 상한, ChatHeartbeat 는 keep-alive 간격, ChatMaxStreams 는 서버 한 대의 동시 대화 수다.
+	ChatTimeout    time.Duration
+	ChatHeartbeat  time.Duration
+	ChatMaxStreams int
 }
 
 // GPUService 는 EKS 의 GPU 노드 그룹과 사전 검사다 (Kotlin GetGpuNodeGroupsService·UpdateGpuNodeGroupService·
@@ -90,16 +97,28 @@ type GPUService struct {
 	settings GPUSettings
 	audit    GPUAuditLog
 	now      func() time.Time
+	// favorites 는 시작한 모델을 즐겨찾기에 남긴다 (없으면 남기지 않는다).
+	favorites FavoriteRecorder
+	chat      *modelChat
 }
 
 // NewGPUService 를 만든다.
 func NewGPUService(db *pgxpool.Pool, cipher *Cipher, eks *EKSTokens, settings GPUSettings, logger *slog.Logger) *GPUService {
-	return &GPUService{db: db, cipher: cipher, eks: eks, settings: settings, audit: GPUAuditLog{logger: logger}, now: time.Now}
+	s := &GPUService{db: db, cipher: cipher, eks: eks, settings: settings, audit: GPUAuditLog{logger: logger}, now: time.Now}
+	s.chat = newModelChat(s, logger)
+	return s
+}
+
+// WithFavorites 는 시작한 모델을 남길 곳을 정한다 (modelcatalog 가 cluster 를 가져다 쓰므로 거꾸로 넣는다).
+func (s *GPUService) WithFavorites(f FavoriteRecorder) *GPUService {
+	s.favorites = f
+	return s
 }
 
 // WithLogger 는 감사 로그를 남길 로거를 바꾼다 (시험용).
 func (s *GPUService) WithLogger(logger *slog.Logger) *GPUService {
 	s.audit = GPUAuditLog{logger: logger}
+	s.chat.logger = logger
 	return s
 }
 
