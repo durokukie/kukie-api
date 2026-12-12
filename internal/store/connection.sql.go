@@ -7,9 +7,130 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const createAwsConnection = `-- name: CreateAwsConnection :one
+
+insert into tbl_aws_connection (id, team_id, external_id, created_by, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $5)
+returning id, team_id, external_id, created_by, created_at, updated_at, account_id, connected_at, stack_id, last_account_id, last_stack_id, last_stack_deleted_at, access_level, gpu_node_control, gpu_cluster_pattern
+`
+
+type CreateAwsConnectionParams struct {
+	ID         uuid.UUID
+	TeamID     uuid.UUID
+	ExternalID string
+	CreatedBy  uuid.UUID
+	CreatedAt  time.Time
+}
+
+// AWS 계정 연결 (Kotlin AwsConnectionRepository)
+func (q *Queries) CreateAwsConnection(ctx context.Context, arg CreateAwsConnectionParams) (TblAwsConnection, error) {
+	row := q.db.QueryRow(ctx, createAwsConnection,
+		arg.ID,
+		arg.TeamID,
+		arg.ExternalID,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var i TblAwsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ExternalID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AccountID,
+		&i.ConnectedAt,
+		&i.StackID,
+		&i.LastAccountID,
+		&i.LastStackID,
+		&i.LastStackDeletedAt,
+		&i.AccessLevel,
+		&i.GpuNodeControl,
+		&i.GpuClusterPattern,
+	)
+	return i, err
+}
+
+const existsAwsAccountInOtherConnection = `-- name: ExistsAwsAccountInOtherConnection :one
+select exists(select 1 from tbl_aws_connection where team_id = $1 and account_id = $2 and id <> $3)
+`
+
+type ExistsAwsAccountInOtherConnectionParams struct {
+	TeamID    uuid.UUID
+	AccountID *string
+	ID        uuid.UUID
+}
+
+func (q *Queries) ExistsAwsAccountInOtherConnection(ctx context.Context, arg ExistsAwsAccountInOtherConnectionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsAwsAccountInOtherConnection, arg.TeamID, arg.AccountID, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const firstPendingAwsConnection = `-- name: FirstPendingAwsConnection :one
+select id, team_id, external_id, created_by, created_at, updated_at, account_id, connected_at, stack_id, last_account_id, last_stack_id, last_stack_deleted_at, access_level, gpu_node_control, gpu_cluster_pattern from tbl_aws_connection
+where team_id = $1 and account_id is null and last_account_id is null
+order by created_at
+limit 1
+`
+
+// 역할 ARN 으로 연결한 적이 없는 연결. [계정 추가] 를 다시 눌러도 같은 ExternalId 를 준다.
+func (q *Queries) FirstPendingAwsConnection(ctx context.Context, teamID uuid.UUID) (TblAwsConnection, error) {
+	row := q.db.QueryRow(ctx, firstPendingAwsConnection, teamID)
+	var i TblAwsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ExternalID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AccountID,
+		&i.ConnectedAt,
+		&i.StackID,
+		&i.LastAccountID,
+		&i.LastStackID,
+		&i.LastStackDeletedAt,
+		&i.AccessLevel,
+		&i.GpuNodeControl,
+		&i.GpuClusterPattern,
+	)
+	return i, err
+}
+
+const getAwsConnection = `-- name: GetAwsConnection :one
+select id, team_id, external_id, created_by, created_at, updated_at, account_id, connected_at, stack_id, last_account_id, last_stack_id, last_stack_deleted_at, access_level, gpu_node_control, gpu_cluster_pattern from tbl_aws_connection where id = $1
+`
+
+func (q *Queries) GetAwsConnection(ctx context.Context, id uuid.UUID) (TblAwsConnection, error) {
+	row := q.db.QueryRow(ctx, getAwsConnection, id)
+	var i TblAwsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ExternalID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AccountID,
+		&i.ConnectedAt,
+		&i.StackID,
+		&i.LastAccountID,
+		&i.LastStackID,
+		&i.LastStackDeletedAt,
+		&i.AccessLevel,
+		&i.GpuNodeControl,
+		&i.GpuClusterPattern,
+	)
+	return i, err
+}
 
 const getAwsConnectionByExternalID = `-- name: GetAwsConnectionByExternalID :one
 
@@ -68,6 +189,121 @@ func (q *Queries) GetOciConnectionByTeamAndTenancy(ctx context.Context, arg GetO
 		&i.ConnectedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listAwsConnectionsByTeam = `-- name: ListAwsConnectionsByTeam :many
+select id, team_id, external_id, created_by, created_at, updated_at, account_id, connected_at, stack_id, last_account_id, last_stack_id, last_stack_deleted_at, access_level, gpu_node_control, gpu_cluster_pattern from tbl_aws_connection where team_id = $1 order by created_at
+`
+
+func (q *Queries) ListAwsConnectionsByTeam(ctx context.Context, teamID uuid.UUID) ([]TblAwsConnection, error) {
+	rows, err := q.db.Query(ctx, listAwsConnectionsByTeam, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblAwsConnection{}
+	for rows.Next() {
+		var i TblAwsConnection
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.ExternalID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AccountID,
+			&i.ConnectedAt,
+			&i.StackID,
+			&i.LastAccountID,
+			&i.LastStackID,
+			&i.LastStackDeletedAt,
+			&i.AccessLevel,
+			&i.GpuNodeControl,
+			&i.GpuClusterPattern,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markAwsLastStackDeleted = `-- name: MarkAwsLastStackDeleted :exec
+update tbl_aws_connection set last_stack_deleted_at = $3
+where id = $1 and account_id is null and last_account_id = $2 and last_stack_deleted_at is null
+`
+
+type MarkAwsLastStackDeletedParams struct {
+	ID                 uuid.UUID
+	LastAccountID      *string
+	LastStackDeletedAt *time.Time
+}
+
+// 읽은 뒤 AWS 를 부르는 사이에 다시 연결됐으면(계정이 채워졌거나 last 계정이 바뀜) 아무것도 바꾸지 않는다.
+func (q *Queries) MarkAwsLastStackDeleted(ctx context.Context, arg MarkAwsLastStackDeletedParams) error {
+	_, err := q.db.Exec(ctx, markAwsLastStackDeleted, arg.ID, arg.LastAccountID, arg.LastStackDeletedAt)
+	return err
+}
+
+const saveAwsConnection = `-- name: SaveAwsConnection :one
+update tbl_aws_connection
+set account_id = $2, connected_at = $3, stack_id = $4, last_account_id = $5, last_stack_id = $6,
+    last_stack_deleted_at = $7, access_level = $8, gpu_node_control = $9, gpu_cluster_pattern = $10, updated_at = $11
+where id = $1
+returning id, team_id, external_id, created_by, created_at, updated_at, account_id, connected_at, stack_id, last_account_id, last_stack_id, last_stack_deleted_at, access_level, gpu_node_control, gpu_cluster_pattern
+`
+
+type SaveAwsConnectionParams struct {
+	ID                 uuid.UUID
+	AccountID          *string
+	ConnectedAt        *time.Time
+	StackID            *string
+	LastAccountID      *string
+	LastStackID        *string
+	LastStackDeletedAt *time.Time
+	AccessLevel        string
+	GpuNodeControl     bool
+	GpuClusterPattern  *string
+	UpdatedAt          time.Time
+}
+
+// Kotlin 은 읽어 둔 엔티티를 통째로 save 한다. 바뀔 수 있는 칸을 모두 그 값으로 쓴다.
+func (q *Queries) SaveAwsConnection(ctx context.Context, arg SaveAwsConnectionParams) (TblAwsConnection, error) {
+	row := q.db.QueryRow(ctx, saveAwsConnection,
+		arg.ID,
+		arg.AccountID,
+		arg.ConnectedAt,
+		arg.StackID,
+		arg.LastAccountID,
+		arg.LastStackID,
+		arg.LastStackDeletedAt,
+		arg.AccessLevel,
+		arg.GpuNodeControl,
+		arg.GpuClusterPattern,
+		arg.UpdatedAt,
+	)
+	var i TblAwsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ExternalID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AccountID,
+		&i.ConnectedAt,
+		&i.StackID,
+		&i.LastAccountID,
+		&i.LastStackID,
+		&i.LastStackDeletedAt,
+		&i.AccessLevel,
+		&i.GpuNodeControl,
+		&i.GpuClusterPattern,
 	)
 	return i, err
 }

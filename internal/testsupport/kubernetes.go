@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -22,7 +23,25 @@ type FakeKubernetes struct {
 	Token    string
 	calls    atomic.Int64
 	okeCalls atomic.Int64
+	eksCalls atomic.Int64
+
+	mu sync.Mutex
+	// namespaceStatus 는 namespace → default ServiceAccount 를 읽을 때 줄 상태 코드다. 없으면 200 (namespace 가 있다).
+	namespaceStatus map[string]int
 }
+
+// SetNamespaceStatus 는 그 namespace 의 default ServiceAccount 를 읽을 때 줄 상태 코드를 정한다 (404 면 namespace 가 없다).
+func (f *FakeKubernetes) SetNamespaceStatus(namespace string, status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.namespaceStatus == nil {
+		f.namespaceStatus = map[string]int{}
+	}
+	f.namespaceStatus[namespace] = status
+}
+
+// EKSCalls 는 EKS 토큰으로 받은 요청 수다.
+func (f *FakeKubernetes) EKSCalls() int64 { return f.eksCalls.Load() }
 
 // StartFakeKubernetes 를 띄운다. 끝나면 Close 한다.
 func StartFakeKubernetes(token string) *FakeKubernetes {
@@ -53,6 +72,15 @@ func (f *FakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet || !f.authorized(r.Header.Get("Authorization")) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
+	}
+	if ns, ok := strings.CutPrefix(r.URL.Path, "/api/v1/namespaces/"); ok && strings.HasSuffix(ns, "/serviceaccounts/default") {
+		f.mu.Lock()
+		status, set := f.namespaceStatus[strings.TrimSuffix(ns, "/serviceaccounts/default")]
+		f.mu.Unlock()
+		if set {
+			w.WriteHeader(status)
+			return
+		}
 	}
 	write := func(v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -93,6 +121,20 @@ func (f *FakeKubernetes) authorized(header string) bool {
 		return false
 	}
 	if token == f.Token {
+		return true
+	}
+	if eks, ok := strings.CutPrefix(token, "k8s-aws-v1."); ok {
+		// aws eks get-token 모양: x-k8s-aws-id 를 서명에 넣은 STS GetCallerIdentity presigned URL (base64url, 패딩 없음)
+		raw, err := base64.RawURLEncoding.DecodeString(eks)
+		if err != nil {
+			return false
+		}
+		u, err := url.Parse(string(raw))
+		if err != nil || !strings.HasPrefix(u.Host, "sts.") || u.Query().Get("Action") != "GetCallerIdentity" ||
+			!strings.Contains(u.Query().Get("X-Amz-SignedHeaders"), "x-k8s-aws-id") {
+			return false
+		}
+		f.eksCalls.Add(1)
 		return true
 	}
 	raw, err := base64.URLEncoding.DecodeString(token)

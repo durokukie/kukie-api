@@ -78,3 +78,22 @@ update tbl_cluster set status = $2, last_checked_at = $3, updated_at = $4 where 
 
 -- name: UpdateClusterGpu :one
 update tbl_cluster set has_gpu = $2, updated_at = $3 where id = $1 returning *;
+
+-- name: ListClustersByTeamAndProvider :many
+select * from tbl_cluster where team_id = $1 and provider = $2 order by created_at;
+
+-- name: ExistsClusterName :one
+select exists(select 1 from tbl_cluster where team_id = $1 and name = $2);
+
+-- name: CreateEksCluster :one
+insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+                         context_name, default_namespace, fingerprint, status, access_level, created_at, updated_at)
+values ($1, $2, $3, $4, 'EKS', $5, $6, false, $7, $8, $9, $10, 'disconnected', $11, $12, $12)
+returning *;
+
+-- name: RecordClusterAccessLevel :exec
+-- 엔티티를 통째로 쓰면 그사이 에이전트가 남긴 상태 확인을 덮어쓰므로 레벨 칸만 바꾼다.
+update tbl_cluster set access_level = sqlc.arg(access_level), access_level_failed_at = null where id = any(sqlc.arg(ids)::uuid[]);
+
+-- name: MarkClusterAccessLevelFailed :exec
+update tbl_cluster set access_level_failed_at = sqlc.arg(at) where id = any(sqlc.arg(ids)::uuid[]);

@@ -268,6 +268,89 @@ func Scenario() []Step {
 		Step{Name: "OKE 한 줄로 등록한 클러스터", As: "admin", Method: "GET", Path: "/clusters?teamId={{team}}"},
 	)
 
+	// AWS 계정 연결 (Kotlin AwsClusterController·AwsInstallController). 서버마다 가짜 STS·EKS 를 두고, EKS prod 의 API 서버는 같은 가짜 Kubernetes API 다.
+	// ExternalId 와 연결 코드는 서버마다 다른 난수라 Save 한 이름으로 바꿔 비교한다
+	conn := func(path string) string { return "/clusters/aws/connections/{{awsConn}}" + path }
+	role := func(body string) string {
+		return `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-{{awsExt}}",` + body + `}`
+	}
+	eksBody := func(fields string) string { return `{"connectionId":"{{awsConn}}",` + fields + `}` }
+	const eksOK = `"accountId":"123456789012","region":"ap-northeast-2","clusterName":"prod"`
+	add(
+		Step{Name: "AWS 연결: 팀원은 시작 못 함", As: "bob", Method: "POST", Path: "/clusters/aws/connections", Body: `{"teamId":"{{team}}"}`},
+		Step{Name: "AWS 연결: teamId 없음", As: "admin", Method: "POST", Path: "/clusters/aws/connections", Body: `{}`},
+		Step{Name: "AWS 연결 시작", As: "admin", Method: "POST", Path: "/clusters/aws/connections", Body: `{"teamId":"{{team}}"}`,
+			Save: map[string]string{"awsConn": "id", "awsExt": "externalId"}},
+		Step{Name: "AWS 연결 다시 시작 (같은 연결)", As: "admin", Method: "POST", Path: "/clusters/aws/connections", Body: `{"teamId":"{{team}}"}`},
+		Step{Name: "AWS 연결 목록", As: "admin", Method: "GET", Path: "/clusters/aws/connections?teamId={{team}}"},
+		Step{Name: "AWS 연결 목록: teamId 없음", As: "admin", Method: "GET", Path: "/clusters/aws/connections"},
+		Step{Name: "AWS 연결 목록: 팀원", As: "bob", Method: "GET", Path: "/clusters/aws/connections?teamId={{team}}"},
+		Step{Name: "AWS 템플릿", As: "admin", Method: "GET", Path: conn("/template")},
+		Step{Name: "AWS 템플릿: 고른 값", As: "admin", Method: "GET", Path: conn("/template?accessLevel=limited&allowedNamespaces=team-*&gpuNodeControl=true&gpuClusterPattern=gpu-%3F")},
+		Step{Name: "AWS 템플릿: 권한 레벨 틀림", As: "admin", Method: "GET", Path: conn("/template?accessLevel=admin")},
+		Step{Name: "AWS 템플릿: GPU 패턴 없음", As: "admin", Method: "GET", Path: conn("/template?accessLevel=full&gpuNodeControl=true")},
+		Step{Name: "AWS 템플릿: namespace 패턴 틀림", As: "admin", Method: "GET", Path: conn("/template?accessLevel=limited&allowedNamespaces=Kukie")},
+		Step{Name: "AWS 템플릿: GPU 패턴 틀림", As: "admin", Method: "GET", Path: conn("/template?accessLevel=full&gpuClusterPattern=a%2Fb")},
+		Step{Name: "AWS 템플릿: 팀원", As: "bob", Method: "GET", Path: conn("/template")},
+		Step{Name: "AWS 템플릿: 없는 연결", As: "admin", Method: "GET", Path: "/clusters/aws/connections/01900000-0000-7000-8000-000000000999/template"},
+		Step{Name: "AWS 템플릿: 모양 틀린 id", As: "admin", Method: "GET", Path: "/clusters/aws/connections/nope/template"},
+		Step{Name: "AWS 한 줄: 팀원은 못 만듦", As: "bob", Method: "POST", Path: conn("/install-code"), Body: `{"accessLevel":"full"}`},
+		Step{Name: "AWS 한 줄: 권한 레벨 틀림", As: "admin", Method: "POST", Path: conn("/install-code"), Body: `{"accessLevel":"admin"}`},
+		Step{Name: "AWS 한 줄: 권한 레벨 없음", As: "admin", Method: "POST", Path: conn("/install-code"), Body: `{}`},
+		Step{Name: "AWS 한 줄: GPU 패턴 없음", As: "admin", Method: "POST", Path: conn("/install-code"), Body: `{"accessLevel":"full","gpuNodeControl":true}`},
+		Step{Name: "AWS 한 줄: namespace 패턴 틀림", As: "admin", Method: "POST", Path: conn("/install-code"), Body: `{"accessLevel":"limited","allowedNamespaces":"Kukie"}`},
+		Step{Name: "AWS 한 줄: GPU 패턴 틀림", As: "admin", Method: "POST", Path: conn("/install-code"), Body: `{"accessLevel":"full","gpuClusterPattern":"a/b"}`},
+		Step{Name: "AWS 한 줄: 없는 연결", As: "admin", Method: "POST", Path: "/clusters/aws/connections/01900000-0000-7000-8000-000000000999/install-code", Body: `{"accessLevel":"full"}`},
+		Step{Name: "AWS 한 줄 명령 만들기", As: "admin", Method: "POST", Path: conn("/install-code"),
+			Body: `{"accessLevel":"limited","allowedNamespaces":" ","gpuNodeControl":false,"gpuClusterPattern":""}`, Save: map[string]string{"awsCode": "code"}},
+		Step{Name: "AWS 템플릿 (공개)", Method: "GET", Path: "/aws/install/{{awsCode}}/template"},
+		Step{Name: "AWS 템플릿 (공개): 모양 틀린 코드", Method: "GET", Path: "/aws/install/short/template"},
+		Step{Name: "AWS 템플릿 (공개): 없는 코드", Method: "GET", Path: "/aws/install/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/template"},
+		Step{Name: "AWS 마치기: 본문 null", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `null`},
+		Step{Name: "AWS 마치기: 깨진 JSON", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":`},
+		Step{Name: "AWS 마치기: accountId 없음", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{}`},
+		Step{Name: "AWS 마치기: 12자리 아님", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":"12345678901a"}`},
+		Step{Name: "AWS 마치기: 없는 코드", Method: "POST", Path: "/aws/install/short/complete", Body: `{"accountId":"123456789012"}`},
+		Step{Name: "AWS 역할: 팀원", As: "bob", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"full"`)},
+		Step{Name: "AWS 역할: 빈 ARN", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":" ","accessLevel":"full"}`},
+		Step{Name: "AWS 역할: 201자 ARN", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"` + strings.Repeat("a", 201) + `","accessLevel":"full"}`},
+		Step{Name: "AWS 역할: 권한 레벨 틀림", As: "admin", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"admin"`)},
+		Step{Name: "AWS 역할: GPU 패턴 틀림", As: "admin", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"full","gpuClusterPattern":"a/b"`)},
+		Step{Name: "AWS 역할: 다른 연결의 역할", As: "admin", Method: "POST", Path: conn("/role"),
+			Body: `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-kukie-0000000000000000","accessLevel":"full"}`},
+		Step{Name: "EKS 후보: 12자리 아님", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"12345"}`},
+		Step{Name: "EKS 후보: 없는 연결", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"01900000-0000-7000-8000-000000000999","accountId":"123456789012"}`},
+		Step{Name: "EKS 후보: 팀원", As: "bob", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"123456789012"}`},
+		Step{Name: "EKS 등록: 계정 모양", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(`"accountId":"1","region":"r","clusterName":"c","namespace":"n","name":"x"`)},
+		Step{Name: "EKS 등록: 리전 빔", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(`"accountId":"123456789012","region":" ","clusterName":"c","namespace":"n","name":"x"`)},
+		Step{Name: "EKS 등록: 클러스터 이름 모양", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(`"accountId":"123456789012","region":"r","clusterName":"-c","namespace":"n","name":"x"`)},
+		Step{Name: "EKS 등록: 이름 101자", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"web","name":"` + strings.Repeat("x", 101) + `"`)},
+		Step{Name: "EKS 등록: 설정 안 한 리전", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(`"accountId":"123456789012","region":"us-east-1","clusterName":"prod","namespace":"web","name":"x"`)},
+		Step{Name: "EKS 등록: 시스템 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"kube-system","name":"x"`)},
+		Step{Name: "EKS 등록: 같은 이름", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"web","name":"dev"`)},
+		Step{Name: "EKS 등록: 팀원", As: "bob", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"web","name":"x"`)},
+		// 여기부터 가짜 STS·EKS 를 부른다
+		Step{Name: "EKS 후보", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"123456789012"}`},
+		Step{Name: "EKS 등록", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":" web ","name":" 운영 EKS "`), Save: map[string]string{"eks": "id"}},
+		Step{Name: "EKS 등록: 같은 주소와 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"web","name":"다른 이름"`)},
+		Step{Name: "EKS 등록: 같은 EKS 의 다른 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"api","name":"API"`)},
+		Step{Name: "EKS 쓰기 호출 (가짜 AWS)", Inspect: awsCalls},
+		Step{Name: "AWS 마치기", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":"123456789012"}`},
+		Step{Name: "AWS 마치기: 쓴 코드", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":"123456789012"}`},
+		Step{Name: "AWS 마치기 뒤 EKS 쓰기 호출", Inspect: awsCalls},
+		Step{Name: "AWS 연결 목록: 연결됨", As: "admin", Method: "GET", Path: "/clusters/aws/connections?teamId={{team}}"},
+		Step{Name: "AWS 역할: 다른 계정", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"arn:aws:iam::210987654321:role/KukieAccess-{{awsExt}}","accessLevel":"full"}`},
+		Step{Name: "AWS 역할: full 로 바꾸기", As: "admin", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"full","gpuNodeControl":true,"gpuClusterPattern":"prod"`)},
+		Step{Name: "full 로 바꾼 뒤 EKS 쓰기 호출", Inspect: awsCalls},
+		Step{Name: "EKS 클러스터 목록", As: "admin", Method: "GET", Path: "/clusters?teamId={{team}}"},
+		Step{Name: "EKS 후보: 다른 계정", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"210987654321"}`},
+		Step{Name: "AWS 연결 해제", As: "admin", Method: "DELETE", Path: conn("")},
+		Step{Name: "해제 뒤 EKS 쓰기 호출", Inspect: awsCalls},
+		Step{Name: "AWS 연결 목록: 해제됨", As: "admin", Method: "GET", Path: "/clusters/aws/connections?teamId={{team}}"},
+		Step{Name: "AWS 연결: 해제한 뒤 새 연결", As: "admin", Method: "POST", Path: "/clusters/aws/connections", Body: `{"teamId":"{{team}}"}`, Save: map[string]string{"awsExt2": "externalId"}},
+		Step{Name: "맡으려 한 역할 수 (가짜 STS)", Inspect: func(t *Target) any { return len(t.AWS.TakeAssumed()) > 0 }},
+	)
+
 	// GitOps
 	add(
 		Step{Name: "GitHub App 상태 없음", As: "bob", Method: "GET", Path: "/teams/{{team}}/github-app"},
@@ -406,6 +489,9 @@ const LLMAnswer = `{"summary": "비교용 요약. 변경과 조사를 묶음.", 
 
 // llmRequests 는 앞 단계 뒤로 가짜 모델이 받은 요청들이다. 서버마다 보고서 하나에 한 번씩 물어야 한다.
 func llmRequests(t *Target) any { return t.LLM.Take() }
+
+// awsCalls 는 가짜 EKS 가 받은 쓰기 호출(access entry 만들기·정책 붙이기·지우기)이다.
+func awsCalls(t *Target) any { return t.AWS.TakeCalls() }
 
 // insertOKE 는 이 서버의 DB 에 Oracle 계정 연결과 OKE 클러스터를 바로 넣는다 (OKE 등록 흐름은 아직 옮기지 않았다).
 // 클러스터의 API 서버·CA 는 앞에서 등록한 Prometheus 클러스터의 것(가짜 Kubernetes API)을 쓴다. 팀·주소·namespace 는 하나만이라 namespace 를 바꾼다.

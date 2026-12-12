@@ -26,7 +26,9 @@ type Target struct {
 	GitHub *testsupport.FakeGitHub
 	LLM    *testsupport.FakeLLM
 	// OCI 는 이 서버만 쓰는 가짜 OCI identity domain, Cipher 는 두 서버와 같은 자격 정보 암호 키다 (DB 에 OKE 클러스터를 바로 넣을 때).
-	OCI    *testsupport.FakeOCIDomain
+	OCI *testsupport.FakeOCIDomain
+	// AWS 는 이 서버만 쓰는 가짜 STS·EKS 다.
+	AWS    *testsupport.FakeAWS
 	Cipher *cluster.Cipher
 	Tokens map[string]string // 회원 이름 → access token
 	Vars   map[string]string // 앞 단계 응답에서 꺼낸 값
@@ -161,7 +163,8 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 		if v, ok := lookup(decoded, path); ok {
 			t.Vars[name] = fmt.Sprint(v)
 			// 클라우드 셸 연결 코드는 서버마다 다른 난수다. 이 응답부터 그 변수 이름으로 바꿔 비교한다
-			if installCode.MatchString(t.Vars[name]) {
+			// AWS 연결의 ExternalId 도 서버마다 다른 난수다
+			if installCode.MatchString(t.Vars[name]) || externalID.MatchString(t.Vars[name]) {
 				t.Replace[t.Vars[name]] = "<" + name + ">"
 			}
 		}
@@ -244,6 +247,9 @@ func anyMap(m map[string]string) map[string]any {
 
 // installCode 는 클라우드 셸 한 줄 연결 코드(256비트 base64url) 모양이다.
 var installCode = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+// externalID 는 AWS 연결의 ExternalId(kukie-<16자리 16진수>) 모양이다.
+var externalID = regexp.MustCompile(`^kukie-[0-9a-f]{16}$`)
 
 var digits = regexp.MustCompile(`\d+(\.\d+)?`)
 

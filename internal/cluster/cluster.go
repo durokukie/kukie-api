@@ -1,7 +1,8 @@
 // Package cluster 는 팀이 등록한 쿠버네티스 클러스터다.
 //
-// 옮긴 것: 읽기, kubeconfig 등록·바꾸기, 이름·namespace 바꾸기, 삭제 (Kotlin ClusterController).
-// 아직: EKS·OKE 연결, setup, EKS access entry 정리.
+// 옮긴 것: 읽기, kubeconfig 등록·바꾸기, 이름·namespace 바꾸기, 삭제 (Kotlin ClusterController), setup,
+// AWS 계정 연결·EKS 등록 (aws.go), OCI Cloud Shell 한 줄 OKE 연결 (okeinstall.go).
+// 아직: 클러스터를 지울 때의 EKS access entry 정리, GPU 노드·서빙.
 package cluster
 
 import (
