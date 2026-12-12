@@ -18,7 +18,7 @@ func TestEmailAccounts(t *testing.T) {
 	}
 
 	t.Run("인증 코드를 받아 가입하고 이메일로 로그인한다", func(t *testing.T) {
-		require.Equal(t, 204, a.do("POST", "/users/verification-code", `{"email":"  New@Example.com "}`).Code)
+		require.Equal(t, 204, a.do("POST", "/users/verification-code", `{"email":"New@Example.com"}`).Code)
 		c := code("verification-code:", "new@example.com")
 		assert.Len(t, c, 6)
 		ttl, _ := a.rdb.Client.TTL(t.Context(), "verification-code:new@example.com").Result()
@@ -32,7 +32,7 @@ func TestEmailAccounts(t *testing.T) {
 		_, err := a.rdb.Client.Get(t.Context(), "verification-code:new@example.com").Result()
 		assert.Error(t, err, "쓴 코드는 지운다")
 
-		rec := a.do("POST", "/auth/login", `{"email":" new@example.com","password":"pa55word!"}`)
+		rec := a.do("POST", "/auth/login", `{"email":"new@example.com","password":"pa55word!"}`)
 		require.Equal(t, 200, rec.Code, rec.Body.String())
 		body := decode[map[string]any](t, rec)
 		assert.NotEmpty(t, body["accessToken"])
@@ -44,8 +44,10 @@ func TestEmailAccounts(t *testing.T) {
 	})
 
 	t.Run("가입한 이메일로는 인증 코드를 받지 못하고, 입력 검증은 Kotlin 문구다", func(t *testing.T) {
-		st, cd := a.errCode("POST", "/users/verification-code", `{"email":"new@example.com"}`, nil)
-		assert.Equal(t, [2]any{409, "DUPLICATED_EMAIL"}, [2]any{st, cd})
+		st, cd := a.errCode("POST", "/users/verification-code", `{"email":"NEW@example.com"}`, nil)
+		assert.Equal(t, [2]any{409, "DUPLICATED_EMAIL"}, [2]any{st, cd}, "대소문자는 맞춰 본다")
+		st, _ = a.errCode("POST", "/users/verification-code", `{"email":" new@example.com "}`, nil)
+		assert.Equal(t, 400, st, "앞뒤 공백은 Kotlin 처럼 @Email 에서 거절한다")
 		rec := a.do("POST", "/users", `{"name":"x","email":"x@example.com","password":"has space1","verificationCode":"123456"}`)
 		assert.Equal(t, 400, rec.Code)
 		assert.Contains(t, rec.Body.String(), "비밀번호는 공백 없이 영문, 숫자, 특수문자만 사용할 수 있습니다.")
