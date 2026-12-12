@@ -91,7 +91,7 @@ func (e *okeEnv) keys(pattern string) []string {
 }
 
 func (e *okeEnv) clusterNames() []string {
-	rows, err := e.pool.Query(e.t.Context(), `select name from tbl_cluster order by name`)
+	rows, err := e.pool.Query(e.t.Context(), `select name from tbl_cluster order by name collate "C"`)
 	require.NoError(e.t, err)
 	defer rows.Close()
 	var names []string
