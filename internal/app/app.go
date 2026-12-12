@@ -87,6 +87,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			actionplan.NewInternalHandler(planSvc, internal),
 			actionplan.NewHandler(planSvc, authn, chat.CanReadSession),
 			gitops.NewHandler(gitopsSvc, authn, team.NewGuard(pool)),
+			gitops.NewReposHandler(gitopsSvc, authn, internal),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer}, nil

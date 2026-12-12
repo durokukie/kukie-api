@@ -94,6 +94,15 @@ components:
         - createdAt
         - updatedAt
       type: object
+    ConnectInputBody:
+      additionalProperties: true
+      properties:
+        url:
+          description: https://github.com/owner/repo, git@github.com:owner/repo.git, owner/repo …
+          type: string
+      required:
+        - url
+      type: object
     ContextConversation:
       additionalProperties: false
       properties:
@@ -979,6 +988,38 @@ components:
       required:
         - state
       type: object
+    RepoResponse:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        connectedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        connectedBy:
+          type: string
+        id:
+          type: string
+        installationId:
+          format: int64
+          type: integer
+        repository:
+          description: 정규화한 소문자 owner/repo
+          type: string
+        repositoryId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - clusterId
+        - repository
+        - repositoryId
+        - installationId
+        - connectedBy
+        - connectedAt
+      type: object
     ReportSchedule:
       additionalProperties: false
       properties:
@@ -1411,6 +1452,37 @@ components:
       required:
         - accessToken
         - refreshToken
+      type: object
+    TokenInputBody:
+      additionalProperties: true
+      properties:
+        repository:
+          description: owner/repo 또는 ArgoCD repoURL 그대로
+          type: string
+      required:
+        - repository
+      type: object
+    TokenResponse:
+      additionalProperties: false
+      properties:
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        repository:
+          type: string
+        repositoryId:
+          format: int64
+          type: integer
+        token:
+          type: string
+      required:
+        - repository
+        - repositoryId
+        - token
+        - expiresAt
       type: object
     TurnResponse:
       additionalProperties: false
@@ -2343,6 +2415,104 @@ paths:
       summary: 이 클러스터를 쓰는 대화 수 (관리자)
       tags:
         - cluster
+  /clusters/{clusterId}/manifest-repos:
+    get:
+      operationId: get-manifest-repos
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/RepoResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 클러스터의 매니페스트 레포 연결 (팀원)
+      tags:
+        - gitops
+    post:
+      operationId: connect-manifest-repo
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepoResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 레포 잇기 (팀 관리자. 새로 이으면 201, 이미 있으면 200)
+      tags:
+        - gitops
+  /clusters/{clusterId}/manifest-repos/{repoId}:
+    delete:
+      operationId: disconnect-manifest-repo
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: repoId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 레포 연결 끊기 (팀 관리자)
+      tags:
+        - gitops
   /conversations:
     get:
       operationId: get-conversations
@@ -2661,6 +2831,72 @@ paths:
       summary: 알림 읽음 표시. 다시 읽어도 처음 읽은 시각을 유지한다
       tags:
         - inbox
+  /internal/clusters/{clusterId}/manifest-repos:
+    get:
+      operationId: get-cluster-manifest-repos
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/RepoResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 에이전트용 레포 연결
+      tags:
+        - internal
+  /internal/clusters/{clusterId}/manifest-repos/token:
+    post:
+      operationId: issue-repo-token
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 연결된 레포 하나로 좁힌 1시간짜리 설치 토큰
+      tags:
+        - internal
   /internal/conversations/{conversationId}/context:
     get:
       operationId: get-conversation-context
