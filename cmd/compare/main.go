@@ -243,7 +243,9 @@ func run() error {
 			Vars: map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token,
 				"realServer": *realServer, "realCA": *realCA, "realToken": *realToken},
 			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>",
-				hf.URL: "<fake-huggingface>", fakeHosting.URL: "<fake-s3>", eksKube.URL: "<fake-eks-kubernetes>", eksKube.CAData: "<fake-eks-ca>"}}, err
+				hf.URL: "<fake-huggingface>", fakeHosting.URL: "<fake-s3>", eksKube.URL: "<fake-eks-kubernetes>", eksKube.CAData: "<fake-eks-ca>",
+				// EKS 클러스터의 지문은 주소·CA 로 만든다. 서버마다 가짜 Kubernetes 가 달라 같은 이름으로 바꾼다
+				cluster.Fingerprint(eksKube.URL, &eksKube.CAData): "<eks-fingerprint>"}}, err
 	}
 	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI, kotlinAWS, kotlinHosting, kotlinEKS)
 	if err != nil {
