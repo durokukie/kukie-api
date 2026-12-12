@@ -67,3 +67,27 @@ where p.tool_name = @tool_name
   and (p.status in ('APPROVED', 'EXECUTING')
     or (p.status = 'APPLIED' and p.execution_result -> 'sync_result' ->> 'status' = @watching::text))
 order by p.id;
+
+-- 화면이 쓰는 /action-plans (Kotlin ActionPlanController)
+
+-- name: ListActionPlansVisibleTo :many
+-- 범위가 ListChatSessionsVisibleTo 와 같아야 한다 (내 private 대화 + 내가 멤버인 팀의 shared 대화).
+select sqlc.embed(p), s.cluster_id, s.user_id as owner_id, u.name as owner_name
+from tbl_action_plan p
+    join tbl_chat_run r on r.id = p.run_id
+    join tbl_chat_session s on s.id = r.session_id
+    join tbl_cluster c on c.id = s.cluster_id
+    join tbl_user u on u.id = s.user_id
+where ((s.user_id = @user_id and s.visibility = 'PRIVATE')
+    or (s.visibility = 'SHARED'
+        and c.team_id in (select m.team_id from tbl_team_membership m where m.user_id = @user_id)))
+  and (sqlc.narg(cluster_id)::uuid is null or s.cluster_id = sqlc.narg(cluster_id))
+  and (sqlc.narg(status)::text is null or p.status = sqlc.narg(status))
+order by p.updated_at desc;
+
+-- name: CountActionPlansByRuns :many
+-- status 필터로 빠진 같은 run 의 계획도 세야 하므로 따로 센다.
+select run_id, count(*)::bigint as plans from tbl_action_plan where run_id = any(@run_ids::uuid[]) group by run_id;
+
+-- name: GetChatSessionIDByRun :one
+select session_id from tbl_chat_run where id = $1;
