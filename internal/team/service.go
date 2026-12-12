@@ -235,31 +235,34 @@ func (s *Service) Remove(ctx context.Context, teamID, targetUserID, userID uuid.
 // Delete 는 팀과 팀에 딸린 것들을 지운다.
 // 교착과 FK 위반을 막으려고 다른 곳의 잠금 순서(팀 → 클러스터 → 방 → run)에 맞춰 차례로 잠근 뒤 지운다 (Kotlin 과 같은 순서).
 func (s *Service) Delete(ctx context.Context, teamID uuid.UUID) error {
-	return s.tx(ctx, func(q *store.Queries) error {
-		if _, err := q.LockTeamID(ctx, teamID); err != nil {
-			return notFound(err, ErrTeamNotFound)
-		}
-		if _, err := q.LockClusterIDsByTeam(ctx, teamID); err != nil {
+	return s.tx(ctx, func(q *store.Queries) error { return DeleteIn(ctx, q, teamID) })
+}
+
+// DeleteIn 은 Delete 를 이미 열린 트랜잭션(q) 안에서 한다. 회원 탈퇴가 혼자인 팀을 같은 트랜잭션에서 지울 때 쓴다.
+func DeleteIn(ctx context.Context, q *store.Queries, teamID uuid.UUID) error {
+	if _, err := q.LockTeamID(ctx, teamID); err != nil {
+		return notFound(err, ErrTeamNotFound)
+	}
+	if _, err := q.LockClusterIDsByTeam(ctx, teamID); err != nil {
+		return err
+	}
+	if _, err := q.LockChatSessionIDsByTeam(ctx, teamID); err != nil {
+		return err
+	}
+	if _, err := q.LockChatRunIDsByTeam(ctx, teamID); err != nil {
+		return err
+	}
+	// 함수 값의 목록: 같은 모양(ctx, id) → error 인 지우기들을 차례로 부른다
+	for _, del := range []func(context.Context, uuid.UUID) error{
+		q.DeleteActionPlansByTeam, q.DeleteChatRunsByTeam, q.DeleteChatSessionsByTeam, q.DeleteReportsByTeam,
+		q.DeleteClustersByTeam, q.DeleteAwsConnectionsByTeam, q.DeleteOciConnectionsByTeam,
+		q.DeleteInvitationsByTeam, q.DeleteMembershipsByTeam, q.DeleteTeam,
+	} {
+		if err := del(ctx, teamID); err != nil {
 			return err
 		}
-		if _, err := q.LockChatSessionIDsByTeam(ctx, teamID); err != nil {
-			return err
-		}
-		if _, err := q.LockChatRunIDsByTeam(ctx, teamID); err != nil {
-			return err
-		}
-		// 함수 값의 목록: 같은 모양(ctx, id) → error 인 지우기들을 차례로 부른다
-		for _, del := range []func(context.Context, uuid.UUID) error{
-			q.DeleteActionPlansByTeam, q.DeleteChatRunsByTeam, q.DeleteChatSessionsByTeam, q.DeleteReportsByTeam,
-			q.DeleteClustersByTeam, q.DeleteAwsConnectionsByTeam, q.DeleteOciConnectionsByTeam,
-			q.DeleteInvitationsByTeam, q.DeleteMembershipsByTeam, q.DeleteTeam,
-		} {
-			if err := del(ctx, teamID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // usersByID 는 id 들의 회원을 한 번에 읽어 map 으로 준다. ids 는 iterator 함수로 받는다(Go 1.23+ range-over-func).

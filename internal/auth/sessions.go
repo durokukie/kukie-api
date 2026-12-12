@@ -107,6 +107,14 @@ func (s *SessionStore) TakeLegacy(ctx context.Context, userID uuid.UUID, present
 	return n == 1, err
 }
 
+// DeleteAll 은 그 회원의 모든 세션과 옛 키를 지운다 (탈퇴. Kotlin RedisRefreshTokenRepository.deleteAll).
+func (s *SessionStore) DeleteAll(ctx context.Context, userID uuid.UUID) error {
+	if err := deleteAllScript.Run(ctx, s.rdb, []string{indexKey(userID)}, sessionPrefix(userID)).Err(); err != nil {
+		return err
+	}
+	return s.DeleteLegacy(ctx, userID)
+}
+
 // DeleteLegacy 는 세션 도입 전 키를 지운다 (세션 id 없는 옛 액세스 토큰으로 로그아웃할 때).
 func (s *SessionStore) DeleteLegacy(ctx context.Context, userID uuid.UUID) error {
 	return deleteLegacyScript.Run(ctx, s.rdb, []string{legacyKey(userID)}).Err()
@@ -174,4 +182,13 @@ end
 return 1`)
 
 // Kotlin 은 그냥 DEL 이다. 여기서는 Store 가 스크립트 실행기(Scripter)만 받으므로 한 줄짜리 스크립트로 같은 일을 한다.
+// KEYS: 목록 / ARGV: sessionKeyPrefix
+var deleteAllScript = goredis.NewScript(`
+for _, sessionId in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do
+  redis.call('DEL', ARGV[1] .. sessionId)
+end
+redis.call('DEL', KEYS[1])
+return 1
+`)
+
 var deleteLegacyScript = goredis.NewScript(`return redis.call('DEL', KEYS[1])`)

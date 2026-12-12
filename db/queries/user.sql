@@ -47,3 +47,25 @@ update tbl_user set github_id = $2, github_login = $3, updated_at = $4 where id 
 
 -- name: UnlinkUserGitHub :exec
 update tbl_user set github_id = null, github_login = null, updated_at = $2 where id = $1;
+
+-- name: AnonymizeUser :exec
+-- 탈퇴. 다른 표가 이 행을 가리키므로 행은 남기고 사람을 알아볼 수 있는 값만 지운다 (Kotlin User.anonymize).
+update tbl_user
+set name = '탈퇴한 사용자', email = 'deleted+' || id || '@deleted.invalid', password = null, avatar_url = null,
+    github_id = null, github_login = null, deleted_at = $2, updated_at = $2
+where id = $1;
+
+-- name: LockPrivateChatSessionIDsByUser :many
+select id from tbl_chat_session where user_id = $1 and visibility = 'PRIVATE' order by id for update;
+
+-- name: DeletePrivateReportsByOwner :exec
+delete from tbl_report where owner_id = $1 and shared = false;
+
+-- name: DeleteNotificationsByUser :exec
+delete from tbl_notification where user_id = $1;
+
+-- name: RevokeActiveServingAccessesByUser :exec
+update tbl_serving_access set status = 'REVOKED', updated_at = $2 where user_id = $1 and status = 'ACTIVE';
+
+-- name: DeleteHostingAgentKeysByUser :exec
+delete from tbl_hosting_agent_key where user_id = $1;

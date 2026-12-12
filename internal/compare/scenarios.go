@@ -331,6 +331,18 @@ func Scenario() []Step {
 		Step{Name: "LLM 설정 되돌리기", As: "agent", Method: "DELETE", Path: "/internal/llm-model"},
 		Step{Name: "LLM 설정 토큰 없음", Method: "GET", Path: "/internal/llm-model"},
 	)
+
+	// 탈퇴. 뒤 단계(진짜 Prometheus)는 admin 만 쓰므로 carol 을 탈퇴시킨다
+	add(
+		Step{Name: "탈퇴: 로그인 안 함", Method: "DELETE", Path: "/users/me"},
+		Step{Name: "탈퇴: 다른 팀원이 있는 팀의 유일한 관리자", As: "admin", Method: "DELETE", Path: "/users/me"},
+		Step{Name: "탈퇴 (혼자인 팀은 같이 지운다)", As: "carol", Method: "DELETE", Path: "/users/me"},
+		Step{Name: "탈퇴한 회원 행", Inspect: dbRow(`select name, email = 'deleted+' || id || '@deleted.invalid', password is null,
+			avatar_url is null, github_id is null, deleted_at is not null, (select count(*) from tbl_team where name = 'Other')
+			from tbl_user where id = '` + CarolID + `'`),
+			Want: []any{"탈퇴한 사용자", true, true, true, true, true, int64(0)}},
+		Step{Name: "탈퇴한 회원 /users/me", As: "carol", Method: "GET", Path: "/users/me"},
+	)
 	return s
 }
 
@@ -440,3 +452,22 @@ const (
 	handoffVerifier  = "compare-desktop-app-verifier-0123456789abcdef"
 	handoffChallenge = "5p9Tbd60yOCDXSHXscOpvEMmtcOptZxaXO_ayp8FTpY"
 )
+
+// dbRow 는 그 서버 DB 에서 한 줄을 읽어 칸 값 목록으로 준다 (Inspect 용).
+func dbRow(query string) func(t *Target) any {
+	return func(t *Target) any {
+		rows, err := t.DB.Query(context.Background(), query)
+		if err != nil {
+			return err.Error()
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return "행 없음"
+		}
+		v, err := rows.Values()
+		if err != nil {
+			return err.Error()
+		}
+		return v
+	}
+}

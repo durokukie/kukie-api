@@ -12,6 +12,24 @@ import (
 	"github.com/google/uuid"
 )
 
+const anonymizeUser = `-- name: AnonymizeUser :exec
+update tbl_user
+set name = '탈퇴한 사용자', email = 'deleted+' || id || '@deleted.invalid', password = null, avatar_url = null,
+    github_id = null, github_login = null, deleted_at = $2, updated_at = $2
+where id = $1
+`
+
+type AnonymizeUserParams struct {
+	ID        uuid.UUID
+	DeletedAt *time.Time
+}
+
+// 탈퇴. 다른 표가 이 행을 가리키므로 행은 남기고 사람을 알아볼 수 있는 값만 지운다 (Kotlin User.anonymize).
+func (q *Queries) AnonymizeUser(ctx context.Context, arg AnonymizeUserParams) error {
+	_, err := q.db.Exec(ctx, anonymizeUser, arg.ID, arg.DeletedAt)
+	return err
+}
+
 const createUser = `-- name: CreateUser :one
 insert into tbl_user (id, name, email, password, avatar_url, github_id, github_login, created_at, updated_at)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
@@ -54,6 +72,33 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (TblUser
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const deleteHostingAgentKeysByUser = `-- name: DeleteHostingAgentKeysByUser :exec
+delete from tbl_hosting_agent_key where user_id = $1
+`
+
+func (q *Queries) DeleteHostingAgentKeysByUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteHostingAgentKeysByUser, userID)
+	return err
+}
+
+const deleteNotificationsByUser = `-- name: DeleteNotificationsByUser :exec
+delete from tbl_notification where user_id = $1
+`
+
+func (q *Queries) DeleteNotificationsByUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteNotificationsByUser, userID)
+	return err
+}
+
+const deletePrivateReportsByOwner = `-- name: DeletePrivateReportsByOwner :exec
+delete from tbl_report where owner_id = $1 and shared = false
+`
+
+func (q *Queries) DeletePrivateReportsByOwner(ctx context.Context, ownerID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePrivateReportsByOwner, ownerID)
+	return err
 }
 
 const existsUserByEmail = `-- name: ExistsUserByEmail :one
@@ -194,6 +239,30 @@ func (q *Queries) LinkUserGitHub(ctx context.Context, arg LinkUserGitHubParams) 
 	return i, err
 }
 
+const lockPrivateChatSessionIDsByUser = `-- name: LockPrivateChatSessionIDsByUser :many
+select id from tbl_chat_session where user_id = $1 and visibility = 'PRIVATE' order by id for update
+`
+
+func (q *Queries) LockPrivateChatSessionIDsByUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockPrivateChatSessionIDsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockUserByID = `-- name: LockUserByID :one
 select id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at from tbl_user where id = $1 for update
 `
@@ -215,6 +284,20 @@ func (q *Queries) LockUserByID(ctx context.Context, id uuid.UUID) (TblUser, erro
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const revokeActiveServingAccessesByUser = `-- name: RevokeActiveServingAccessesByUser :exec
+update tbl_serving_access set status = 'REVOKED', updated_at = $2 where user_id = $1 and status = 'ACTIVE'
+`
+
+type RevokeActiveServingAccessesByUserParams struct {
+	UserID    *uuid.UUID
+	UpdatedAt time.Time
+}
+
+func (q *Queries) RevokeActiveServingAccessesByUser(ctx context.Context, arg RevokeActiveServingAccessesByUserParams) error {
+	_, err := q.db.Exec(ctx, revokeActiveServingAccessesByUser, arg.UserID, arg.UpdatedAt)
+	return err
 }
 
 const unlinkGitHubFromOthers = `-- name: UnlinkGitHubFromOthers :exec

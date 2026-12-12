@@ -35,6 +35,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 클러스터 구성 | `GET /clusters/{id}/setup` (EKS: 버전·엔드포인트·애드온·노드 그룹·서브넷, 템플릿 v3 이전이면 permission_required, 그 밖은 unsupported) | #30 | ✅ (`AwsClusterIntegrationTest` 구성 조회 5 경우를 가짜 STS·EKS·EC2 로) | ✅ (kubeconfig 클러스터·남의 팀) | ❌ |
 | 이메일 계정 | `POST /users/verification-code`, `POST /users`, `PUT /users/me`, `PUT /users/me/password`, `POST /auth/login`, `POST /auth/password-reset/code`, `POST /auth/password-reset`, SES 메일(인증 코드·재설정 코드·팀 초대) | #31 | ✅ (`TestEmailAccounts`: Kotlin 이 쓰는 Redis 키에서 코드를 읽어 가입·로그인·재설정, 템플릿 시험) | ✅ (메일을 보내지 않는 경우 20 단계, 같은 bcrypt 해시로 로그인·비밀번호 바꾸기) | ❌ (실제 SES 로 안 보냄 — OCI 에는 AWS 자격 증명이 없어 Kotlin 도 못 보낸다) |
 | 로그인 나머지 | Google 로그인(`POST /auth/oauth/google`), `POST`·`DELETE /auth/oauth/github/link`, `POST /auth/handoff`, `POST /auth/exchange` | #32 | ✅ (`TestGoogleLogIn`·`TestGitHubLink`·`TestHandoff`: 가짜 Google·GitHub, PKCE, 코드 한 번만) | ✅ (12 단계. 실제 GitHub·Google 을 부르는 경우는 뺌) | ❌ (OCI 에 GOOGLE_CLIENT_ID 가 있는지는 반영 때 본다) |
+| 탈퇴 | `DELETE /users/me`: 마지막 관리자 거절, 혼자인 팀 지우기, 개인 대화·보고서·알림·호스팅 에이전트 키 지우기, 서빙 접근 회수, 회원 익명화, 로그인 세션 모두 지우기 | #33 | ✅ (`TestWithdraw`) | ✅ (4 단계, 탈퇴한 회원 행을 두 DB 에서 읽어 비교) | ❌ |
 | 보고서의 운영 지표 | Prometheus 서비스 찾기(권한 없으면 `monitoring`·등록 namespace), 서비스 프록시 쿼리 10개, 60초 예산 | #25 | ✅ (`PrometheusClusterMetricsReaderTest` 3 + 이름 모양 검사) | ✅ (가짜 Kubernetes API 로 지표 든 주간 보고서 본문, [6회차](compare.md#6회차--2026-12-12-pr-25-고객-클러스터-apiprometheus-지표)) | ❌ (실제 kube-prometheus-stack 으로 안 해 봄) |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
@@ -42,7 +43,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 
 | 도메인 | 까닭 / 다음 |
 | -- | -- |
-| 탈퇴 (`DELETE /users/me`) | 다음 PR. 팀·대화·보고서·알림·서빙을 함께 정리한다 |
+| 탈퇴 뒤 호스팅 앱 지우기 | Kotlin 은 커밋 뒤 회원의 호스팅 앱 삭제 명령을 보낸다. 호스팅을 옮길 때 함께 옮긴다 |
 | EKS·OKE 연결·등록·setup·GPU 노드 등 (`AwsEksAccessGateway`·`HttpOciAccessGateway` 의 나머지) | 실제 AWS·OCI 계정으로 확인할 방법을 정해야 한다. 서버가 그 클러스터를 읽을 토큰은 #26 에서 옮겼다 |
 | 호스팅, 서빙, 모델 목록 | 아직 |
 
