@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -125,6 +126,10 @@ func (h *Handler) Register(api huma.API) {
 	}
 	huma.Register(api, op("get-hosting-apps", http.MethodGet, "/hosting/apps", "내 호스팅 앱 목록 (가입 여부, 허용한 레포, 건너뛴 push)", 0), h.apps)
 	huma.Register(api, op("start-hosting-app", http.MethodPost, "/hosting/apps", "허용한 레포로 앱 시작 (배포기에 deploy 명령)", http.StatusAccepted), h.start)
+	huma.Register(api, op("get-hosting-app", http.MethodGet, "/hosting/apps/{app}",
+		"앱 상세 (배포 20건·실행 상태·시작 명령 재시도). 마지막 배포가 시작하지 못했으면 재시도를 시작한다", 0), h.app)
+	huma.Register(api, op("analyze-hosting-failure", http.MethodPost, "/hosting/apps/{app}/deployments/{deploymentId}/analysis",
+		"실패한 배포의 원인 AI 분석 (같은 배포는 저장한 답, 하루 10번)", 0), h.analyze)
 	huma.Register(api, op("delete-hosting-app", http.MethodDelete, "/hosting/apps/{app}", "앱 지우기 (배포기에 delete 명령)", http.StatusAccepted), h.delete)
 	huma.Register(api, op("redeploy-hosting-app", http.MethodPost, "/hosting/apps/{app}/redeploy",
 		"다시 배포 (업로드 앱은 마지막 업로드를 다시 보낸다)", http.StatusAccepted), h.redeploy)
@@ -148,10 +153,129 @@ func (h *Handler) Register(api huma.API) {
 		"코딩 에이전트 로그인 시작 (코드·허용 화면 주소·pollToken, 서버 전체 1분 120번)", 0), h.startLogin)
 	huma.Register(api, public("poll-hosting-agent-token", http.MethodPost, "/hosting/agent/token",
 		"허용을 기다려 에이전트 키 받기. 허용되면 200 text/plain 'Authorization: Bearer hk_…', 아직이면 202 {\"status\":\"pending\"}", 0), h.token)
-	// Huma 는 RawBody 를 늘 필수로 둔다. Kotlin 은 쿼리로 보내도 받으므로 본문을 필수에서 뺀다
-	if item := api.OpenAPI().Paths["/hosting/agent/token"]; item != nil && item.Post != nil && item.Post.RequestBody != nil {
-		item.Post.RequestBody.Required = false
+	agent := func(id, method, path, summary string, status int) huma.Operation {
+		return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: []string{"hosting-agent"},
+			Security: httpapi.Authenticated, Middlewares: huma.Middlewares{h.authn.RequiredAgent(api)}, DefaultStatus: status}
 	}
+	huma.Register(api, agent("create-hosting-agent-deploy", http.MethodPost, "/hosting/agent/deploys",
+		"폴더를 올릴 주소 받기 (폼: name, bytes). 에이전트 키로 부른다", http.StatusCreated), h.createDeploy)
+	huma.Register(api, agent("start-hosting-agent-deploy", http.MethodPost, "/hosting/agent/deploys/{deployId}/start",
+		"올라온 폴더로 배포 시작 (겹쳐 불러도 명령은 하나)", http.StatusAccepted), h.startDeploy)
+	huma.Register(api, agent("wait-hosting-agent-deploy", http.MethodGet, "/hosting/agent/deploys/{deployId}/wait",
+		"배포 결과 기다리기 (timeout 초, 최대 40초). done 이 true 가 될 때까지 다시 부른다", 0), h.waitDeploy)
+	// Huma 는 RawBody 를 늘 필수로 둔다. Kotlin 은 쿼리로 보내도 받으므로 본문을 필수에서 뺀다
+	for _, p := range []string{"/hosting/agent/token", "/hosting/agent/deploys"} {
+		if item := api.OpenAPI().Paths[p]; item != nil && item.Post != nil && item.Post.RequestBody != nil {
+			item.Post.RequestBody.Required = false
+		}
+	}
+}
+
+type analysisOutput struct {
+	Body *HostingFailureAnalysisResponse
+}
+type appDetailOutput struct{ Body *HostingAppDetailResponse }
+type deployCreatedOutput struct{ Body *HostingAgentDeployResponse }
+type deployStatusOutput struct {
+	Body *HostingAgentDeployStatusResponse
+}
+
+type deployPath struct {
+	DeployID string `path:"deployId" doc:"만들기가 준 deployId"`
+}
+
+type waitInput struct {
+	DeployID string `path:"deployId"`
+	Timeout  string `query:"timeout" doc:"기다릴 초 (0~40). 없으면 40"`
+}
+
+type createDeployInput struct {
+	Name    string `query:"name" doc:"앱 이름. 영소문자로 시작, 영소문자·숫자·하이픈, 30자 이하 (폼 본문으로 보낸다)"`
+	Bytes   string `query:"bytes" doc:"올릴 .tar.gz 의 크기(바이트). 50MB 까지"`
+	RawBody []byte `contentType:"application/x-www-form-urlencoded" required:"false"`
+}
+
+func (h *Handler) app(ctx context.Context, in *appPath) (*appDetailOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := h.svc.App(ctx, userID, in.App)
+	return &appDetailOutput{Body: out}, err
+}
+
+func (h *Handler) analyze(ctx context.Context, in *deploymentLogPath) (*analysisOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := h.svc.AnalyzeFailure(ctx, userID, in.App, in.DeploymentID)
+	return &analysisOutput{Body: out}, err
+}
+
+// formValue 는 Spring 의 요청 파라미터다: 쿼리를 먼저, 없으면 폼 본문.
+func formValue(query string, form url.Values, name string) (string, bool) {
+	if query != "" {
+		return query, true
+	}
+	if form.Has(name) {
+		return form.Get(name), true
+	}
+	return "", false
+}
+
+// createDeploy 는 Kotlin CreateHostingAgentDeployRequest(@ModelAttribute @Valid)다: name @NotBlank, bytes @NotNull @Positive.
+func (h *Handler) createDeploy(ctx context.Context, in *createDeployInput) (*deployCreatedOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	form, _ := url.ParseQuery(string(in.RawBody))
+	name, _ := formValue(in.Name, form, "name")
+	rawBytes, _ := formValue(in.Bytes, form, "bytes")
+	if err := validate.First(validate.NotBlank(name)); err != nil {
+		return nil, err
+	}
+	// 빈 값은 Spring 이 null 로 바꾼다
+	if rawBytes == "" {
+		return nil, validate.Fail("must not be null")
+	}
+	n, perr := strconv.ParseInt(rawBytes, 10, 64)
+	if perr != nil {
+		return nil, validate.Fail("Failed to convert property value of type 'java.lang.String' to required type 'java.lang.Long' for property 'bytes'; " +
+			"For input string: \"" + rawBytes + "\"")
+	}
+	if err := validate.First(validate.Positive(n)); err != nil {
+		return nil, err
+	}
+	out, err := h.svc.CreateDeploy(ctx, userID, name, n)
+	return &deployCreatedOutput{Body: out}, err
+}
+
+func (h *Handler) startDeploy(ctx context.Context, in *deployPath) (*commandOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := h.svc.StartDeploy(ctx, userID, in.DeployID)
+	return &commandOutput{Body: out}, err
+}
+
+func (h *Handler) waitDeploy(ctx context.Context, in *waitInput) (*deployStatusOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var timeout *int64
+	if in.Timeout != "" {
+		n, err := strconv.ParseInt(in.Timeout, 10, 64)
+		if err != nil {
+			return nil, apperr.BadRequest
+		}
+		timeout = &n
+	}
+	out, err := h.svc.WaitDeploy(ctx, userID, in.DeployID, timeout)
+	return &deployStatusOutput{Body: out}, err
 }
 
 func me(ctx context.Context) (uuid.UUID, error) {

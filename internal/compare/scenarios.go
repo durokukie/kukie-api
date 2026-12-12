@@ -539,6 +539,7 @@ func Scenario() []Step {
 
 	// 호스팅 (hosting.go)
 	add(HostingScenario()...)
+	add(HostingDeployScenario()...)
 
 	// 탈퇴. 뒤 단계(진짜 Prometheus)는 admin 만 쓰므로 carol 을 탈퇴시킨다
 	add(

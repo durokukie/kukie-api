@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -198,4 +199,85 @@ func HostingScenario() []Step {
 // HostingWithdrawalSteps 는 carol 이 탈퇴한 뒤 그 Kukie 계정의 앱에 보낸 삭제 명령이다.
 func HostingWithdrawalSteps() []Step {
 	return []Step{{Name: "탈퇴한 회원의 호스팅 앱 삭제 명령", Inspect: takeCommands}}
+}
+
+// hostingAnalysisAnswer 는 배포 실패 분석 단계에서 가짜 오픈소스 모델이 주는 답이다. 끝나면 LLMAnswer 로 되돌린다.
+const hostingAnalysisAnswer = `{"cause": " 앱이 PORT 를 듣지 않음 ", "fixes": ["PORT 환경변수를 읽게 고친다", " "]}`
+
+// agentAppFile 은 관리자(가입한 Kukie 계정)의 업로드 앱 파일이다. latest.commandId 는 그 서버가 보낸 업로드 명령이다.
+func agentAppFile(t *Target, phase string) (string, string) {
+	team, id := kukieTeam(AdminID)
+	app := strings.ReplaceAll(hostingAppJSON(team, "notes2", id, false, t.Vars["dep1"]), `"commandId": null`, `"commandId": "`+t.Vars["agentCmd"]+`"`)
+	app = strings.Replace(app, `"phase": "succeeded"`, `"phase": "`+phase+`"`, 1)
+	return "apps/" + team + "/notes2.json", strings.ReplaceAll(app, "Recklehs", team)
+}
+
+func putAgentDeploy(phase string) func(context.Context, *Target) error {
+	return func(_ context.Context, t *Target) error {
+		key, body := agentAppFile(t, phase)
+		t.Hosting.Put(key, body)
+		team, _ := kukieTeam(AdminID)
+		t.Hosting.Put("deployments/"+team+"/notes2/"+hostingGeneration+"/"+hostingDeployment+".json",
+			strings.Replace(hostingDeploymentJSON(hostingDeployment, phase, "", `, "commandId": "`+t.Vars["agentCmd"]+`"`), `"updatedAt": "2026-11-10T01:17:51Z"`,
+				`"updatedAt": "`+time.Now().UTC().Format(time.RFC3339)+`"`, 1))
+		return nil
+	}
+}
+
+// HostingDeployScenario 는 앱 상세·AI 분석·코딩 에이전트 배포 단계다. HostingScenario 뒤에 둔다.
+func HostingDeployScenario() []Step {
+	failed := "20261110T031744Z-0bbbbbb"
+	return []Step{
+		{Name: "호스팅: 빌드 실패 배포·분석 답", Hook: func(_ context.Context, t *Target) error {
+			t.Hosting.Put("deployments/recklehs/shop/"+hostingGeneration+"/"+failed+".json", hostingDeploymentJSON(failed, "failed", "",
+				`, "failure": {"code": "build_failed", "message": "npm ERR! token=abcdefghijklmnop1234"}`))
+			t.Hosting.Put("deployments/recklehs/shop/"+hostingGeneration+"/"+failed+".log", "=== build ===\nnpm ERR! missing script\nAuthorization: Bearer abc.def\n")
+			t.LLM.SetAnswer(hostingAnalysisAnswer)
+			return nil
+		}},
+		{Name: "호스팅 앱 상세", As: "dave", Method: "GET", Path: "/hosting/apps/shop"},
+		{Name: "호스팅 앱 상세: 정지된 앱", As: "dave", Method: "GET", Path: "/hosting/apps/frozen"},
+		{Name: "호스팅 앱 상세: 남의 앱", As: "dave", Method: "GET", Path: "/hosting/apps/stolen"},
+		{Name: "호스팅 AI 분석", As: "dave", Method: "POST", Path: "/hosting/apps/shop/deployments/" + failed + "/analysis"},
+		{Name: "호스팅 AI 분석: AI 가 받은 물음", Inspect: llmRequests},
+		{Name: "호스팅 AI 분석: 저장한 답", As: "dave", Method: "POST", Path: "/hosting/apps/shop/deployments/" + failed + "/analysis"},
+		{Name: "호스팅 AI 분석: 분석할 수 없는 배포", As: "dave", Method: "POST", Path: "/hosting/apps/shop/deployments/20261110T021744Z-0abcdef/analysis"},
+		{Name: "호스팅 AI 분석: 성공한 배포", As: "dave", Method: "POST", Path: "/hosting/apps/shop/deployments/" + hostingDeployment + "/analysis"},
+		{Name: "호스팅 AI 분석: 없는 배포", As: "dave", Method: "POST", Path: "/hosting/apps/shop/deployments/20261110T011744Z-7777777/analysis"},
+		{Name: "호스팅 AI 분석: 남의 앱", As: "dave", Method: "POST", Path: "/hosting/apps/stolen/deployments/" + failed + "/analysis"},
+		{Name: "호스팅: 분석 답 되돌리기", Hook: func(_ context.Context, t *Target) error { t.LLM.SetAnswer(LLMAnswer); return nil }},
+		// 코딩 에이전트 배포 (관리자: 가입한 Kukie 계정)
+		{Name: "에이전트 배포용 로그인", Method: "POST", Path: "/hosting/agent/login", Save: map[string]string{"code4": "code", "poll4": "pollToken"}},
+		{Name: "에이전트 배포용 허용", As: "admin", Method: "POST", Path: "/hosting/agent/login/{{code4}}/approve"},
+		{Name: "에이전트 배포용 키", Method: "POST", Path: "/hosting/agent/token", Form: true, Body: "pollToken={{poll4}}", Save: map[string]string{"agentKey2": "~bearer"}},
+		{Name: "에이전트 배포 만들기: 이름 규칙", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=My+Shop&bytes=4"},
+		{Name: "에이전트 배포 만들기: 숫자로 시작", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=2048-game&bytes=4"},
+		{Name: "에이전트 배포 만들기: 크기 0", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=notes2&bytes=0"},
+		{Name: "에이전트 배포 만들기: 크기 없음", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=notes2"},
+		{Name: "에이전트 배포 만들기: 이름 없음", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "bytes=4"},
+		{Name: "에이전트 배포 만들기: 50MB 넘음", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=notes2&bytes=52428801"},
+		{Name: "에이전트 배포 만들기: 가입 안 한 계정", As: "bob", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=notes2&bytes=4"},
+		{Name: "에이전트 배포 만들기: 로그인 안 함", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=notes2&bytes=4"},
+		{Name: "에이전트 배포 만들기", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=notes2&bytes=4",
+			Save: map[string]string{"dep1": "deployId"}},
+		{Name: "에이전트 배포 시작: 올리기 전", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys/{{dep1}}/start"},
+		{Name: "에이전트 배포 기다리기: 시작 전", As: "key:agentKey2", Method: "GET", Path: "/hosting/agent/deploys/{{dep1}}/wait?timeout=0"},
+		{Name: "에이전트 배포: 올리기", Hook: func(_ context.Context, t *Target) error {
+			team, _ := kukieTeam(AdminID)
+			t.Hosting.Put("uploads/"+team+"/notes2/"+t.Vars["dep1"]+".tar.gz", "gzip")
+			return nil
+		}},
+		{Name: "에이전트 배포 시작", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys/{{dep1}}/start", Save: map[string]string{"agentCmd": "commandId"}},
+		{Name: "에이전트 배포 시작: 다시 불러도 같은 명령", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys/{{dep1}}/start"},
+		{Name: "에이전트 배포 명령", Inspect: takeCommands},
+		{Name: "에이전트 배포 만들기: 진행 중", As: "key:agentKey2", Method: "POST", Path: "/hosting/agent/deploys", Form: true, Body: "name=other&bytes=4"},
+		{Name: "에이전트 배포 기다리기: 대기", As: "key:agentKey2", Method: "GET", Path: "/hosting/agent/deploys/{{dep1}}/wait?timeout=0", Ignore: []string{"elapsed"}},
+		{Name: "에이전트 배포 기다리기: timeout 숫자 아님", As: "key:agentKey2", Method: "GET", Path: "/hosting/agent/deploys/{{dep1}}/wait?timeout=abc"},
+		{Name: "에이전트 배포 기다리기: 남의 배포", As: "admin", Method: "GET", Path: "/hosting/agent/deploys/" + strings.Repeat("a", 40) + "/wait?timeout=0"},
+		{Name: "에이전트 배포: 빌드 중", Hook: putAgentDeploy("building")},
+		{Name: "에이전트 배포 기다리기: 빌드 중", As: "key:agentKey2", Method: "GET", Path: "/hosting/agent/deploys/{{dep1}}/wait?timeout=0", Ignore: []string{"elapsed"}},
+		{Name: "에이전트 배포: 끝남", Hook: putAgentDeploy("succeeded")},
+		{Name: "에이전트 배포 기다리기: 끝남", As: "key:agentKey2", Method: "GET", Path: "/hosting/agent/deploys/{{dep1}}/wait", Ignore: []string{"elapsed"}},
+		{Name: "에이전트 배포 기다리기: 에이전트 토큰 없이 (접근 토큰)", As: "admin", Method: "GET", Path: "/hosting/agent/deploys/{{dep1}}/wait?timeout=0", Ignore: []string{"elapsed"}},
+	}
 }

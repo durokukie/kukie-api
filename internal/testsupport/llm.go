@@ -52,3 +52,10 @@ func (f *FakeLLM) Take() []map[string]any {
 	f.requests = nil
 	return out
 }
+
+// SetAnswer 는 다음 답을 바꾼다.
+func (f *FakeLLM) SetAnswer(answer string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Answer = answer
+}

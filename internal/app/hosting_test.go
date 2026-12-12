@@ -36,13 +36,19 @@ type hostingEnv struct {
 	login string // GitHub 이 지금 알려 주는 계정명
 }
 
-func newHostingEnv(t *testing.T) *hostingEnv {
+func newHostingEnv(t *testing.T, extra ...map[string]string) *hostingEnv {
 	t.Setenv("AWS_ACCESS_KEY_ID", "test")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
 	fake := testsupport.StartFakeHostingAWS()
 	t.Cleanup(fake.Close)
-	a := newTestApp(t, map[string]string{"HOSTING_STATE_BUCKET": "kukie-hosting-state", "HOSTING_COMMANDS_QUEUE_URL": fake.QueueURL(),
-		"AWS_ENDPOINT_URL_S3": fake.URL, "AWS_ENDPOINT_URL_SQS": fake.URL, "HOSTING_GITHUBAPP": "kukie-hosting-test", "HOSTING_AGENTPOLLWAIT": "2s"})
+	env := map[string]string{"HOSTING_STATE_BUCKET": "kukie-hosting-state", "HOSTING_COMMANDS_QUEUE_URL": fake.QueueURL(),
+		"AWS_ENDPOINT_URL_S3": fake.URL, "AWS_ENDPOINT_URL_SQS": fake.URL, "HOSTING_GITHUBAPP": "kukie-hosting-test", "HOSTING_AGENTPOLLWAIT": "2s"}
+	for _, m := range extra {
+		for k, v := range m {
+			env[k] = v
+		}
+	}
+	a := newTestApp(t, env)
 	e := &hostingEnv{testApp: a, t: t, fake: fake, login: "Recklehs"}
 	// 가짜 GitHub: 계정 id 로 지금 계정명을 준다
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
