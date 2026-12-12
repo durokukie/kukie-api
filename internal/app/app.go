@@ -20,6 +20,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/inbox"
 	"github.com/durokukie/kukie-api/internal/oidc"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
+	"github.com/durokukie/kukie-api/internal/report"
 	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
 )
@@ -31,6 +32,9 @@ type App struct {
 	Health *httpapi.Health
 	GitHub *auth.GitHub
 	OIDC   *oidc.Issuer
+	// Reports 는 보고서 본문을 뒤에서 만든다. ReportScheduler 는 매분 주간 보고서·멈춘 보고서를 본다 (main 이 띄운다).
+	Reports         *report.Generator
+	ReportScheduler *report.Scheduler
 }
 
 // New 는 의존성을 손으로 이어 붙인다(수동 의존성 주입). 화살표를 따라가면 무엇이 어디로 가는지 다 보인다.
@@ -67,6 +71,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	} else {
 		logger.Warn("GITHUB_APP_ID·GITHUB_APP_PRIVATE_KEY 가 없어 GitOps 의 GitHub 호출은 502 GITHUB_UNAVAILABLE 을 줍니다")
 	}
+	reports := report.NewGenerator(pool, report.NoOutliner{}, report.NoMetrics{}, logger)
 	gitopsSvc := gitops.NewService(pool, rdb.Client, githubApp, gitops.Config{JWTSecret: cfg.Auth.JWTSecret, Slug: cfg.GitHubApp.Slug,
 		GitHubWebURL: cfg.GitHubApp.WebURL, WebAppURL: cfg.WebAppURL}, logger)
 
@@ -88,7 +93,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			actionplan.NewHandler(planSvc, authn, chat.CanReadSession),
 			gitops.NewHandler(gitopsSvc, authn, team.NewGuard(pool)),
 			gitops.NewReposHandler(gitopsSvc, authn, internal),
+			report.NewHandler(report.NewService(pool, rdb.Client, reports), authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer}, nil
+	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer,
+		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger)}, nil
 }

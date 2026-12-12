@@ -27,6 +27,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 에이전트 내부 API | `/internal/conversations/**`, `/internal/runs/**` | #16 | ✅ | ✅ | ❌ (kukie-agent 를 붙여 보지 않음) |
 | 작업 기록 | `/conversations/{id}/worklog(/markdown)` | #17 | ✅ (`WorklogMarkdownTest`, `ChatIntegrationTest` 작업내역 경우) | ✅ | ❌ |
 | Action Plan | `/action-plans/**`, `/internal/runs/{id}/plans`, `/internal/plans/**` | #18, #19 | ✅ (`InternalActionPlanIntegrationTest` 19, `ActionPlanIntegrationTest` 6) | ✅ | ❌ |
+| 보고서 | `/conversations/{id}/reports`, `/clusters/{id}/weekly-reports`, `/reports/**`, 매분 스케줄러 | #23 | ✅ (`ReportIntegrationTest` 13, `ReportMarkdownTest` 11, `WeeklyReportSchedulerTest` 4, `ReportTest`) | 아래 결과 | ❌ |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
 ## 아직 옮기지 않은 것
@@ -35,7 +36,8 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | -- | -- |
 | 로그인 나머지 (이메일·Google·handoff, SES 메일) | 2단계에서 GitHub 만 먼저 했다. 초대 메일은 지금 로그만 남긴다 |
 | EKS·OKE 연결, setup, 고객 클러스터 API 부르기(ClusterApi) | 실제 AWS·OCI 계정으로 확인할 방법을 정해야 한다 |
-| 보고서 (report) | Kotlin 코드를 읽었다. 스케줄러·AI 정리(Claude·OpenAI·오픈소스)·Prometheus 지표가 있어 가장 크다. Prometheus 는 ClusterApi 가 있어야 한다 |
+| 보고서의 AI 정리 (OpenAI·Claude·오픈소스 모델) | 지금은 늘 AI 없는 기본형(`aiRefined=false`)이다. 다음 PR |
+| 보고서의 운영 지표 (Prometheus) | 고객 클러스터 API 를 부르는 기능(ClusterApi)이 있어야 한다. 지금은 늘 "Prometheus 를 읽지 못함" |
 | 호스팅, 서빙, 모델 목록 | 아직 |
 
 ## Kotlin 과 다르게 둔 것 (알고 있는 차이)

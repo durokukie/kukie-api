@@ -23,11 +23,13 @@ var (
 		{regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?[+-]\d{2}:\d{2}`), "<offset-datetime>"},
 		{regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?`), "<datetime>"},
 		{regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}`), "<local-time>"},
+		{regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}`), "<local-minute>"}, // 보고서 기간
+		{regexp.MustCompile(`\b\d{2}-\d{2} \d{2}:\d{2}\b`), "<short-time>"},     // 보고서 변경 표
+		{regexp.MustCompile(`\d{4}-\d{2}-\d{2}`), "<date>"},                     // 보고서 날짜
 	}
-	planCode   = regexp.MustCompile(`ap-\d{6}-\d{4}`)
-	ghToken    = regexp.MustCompile(`gh[su]_[0-9A-Za-z]+`)
-	hexNonce   = regexp.MustCompile(`\b[0-9a-f]{32}\b`)
-	dateInText = regexp.MustCompile(`\(\d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}\)`)
+	planCode = regexp.MustCompile(`ap-\d{6}-\d{4}`)
+	ghToken  = regexp.MustCompile(`gh[su]_[0-9A-Za-z]+`)
+	hexNonce = regexp.MustCompile(`\b[0-9a-f]{32}\b`)
 )
 
 // Normalizer 는 한 서버의 응답에서 매번 달라지는 값을 모양으로 바꾼다. 서버마다 하나씩 쓴다.
@@ -81,7 +83,6 @@ func (n *Normalizer) String(s string) string {
 	s = planCode.ReplaceAllString(s, "ap-<minute>")
 	s = ghToken.ReplaceAllString(s, "<github-token>")
 	s = hexNonce.ReplaceAllString(s, "<nonce>")
-	s = dateInText.ReplaceAllString(s, "(<date> ~ <date>)")
 	return s
 }
 

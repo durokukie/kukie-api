@@ -135,7 +135,7 @@ func run() error {
 	goCmd := exec.CommandContext(ctx, *goBin)
 	goCmd.Env = append(os.Environ(), append(common,
 		"DATABASE_URL="+dbURL["kukie_go"], "SPRING_DATA_REDIS_DATABASE=1", "SERVER_PORT="+goPort, "LOG_FORMAT=text",
-		"AUTH_COOKIE_SECURE=false", "CLUSTER_ALLOW_LOCAL=true", "GITHUB_APP_SLUG=kukie-gitops-dev",
+		"AUTH_COOKIE_SECURE=false", "CLUSTER_ALLOW_LOCAL=true", "REPORT_SCHEDULER_ENABLED=false", "GITHUB_APP_SLUG=kukie-gitops-dev",
 		"GITHUB_APP_API_URL="+goGH.URL, "GITHUB_APP_WEB_URL="+goGH.URL, "GITHUB_APP_PRIVATE_KEY="+goGH.PEM)...)
 	for name, cmd := range map[string]*exec.Cmd{"kotlin": kotlinCmd, "go": goCmd} {
 		f, err := os.Create(*logs + "/" + name + ".log")

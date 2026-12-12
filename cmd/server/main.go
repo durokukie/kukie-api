@@ -74,6 +74,11 @@ func run() error {
 	}()
 
 	logger.Info("서버 시작", "port", cfg.Port, "db", cfg.Database.Host, "redis", cfg.Redis.Addr)
+	if cfg.ReportScheduler {
+		go a.ReportScheduler.Run(ctx)
+	}
+	defer a.Reports.Wait() // 만들던 보고서를 마치고 끈다 (멈추면 다른 서버의 스케줄러가 10분 뒤 다시 만든다)
+
 	sc := echo.StartConfig{
 		Address:         ":" + strconv.Itoa(cfg.Port),
 		HideBanner:      true,
