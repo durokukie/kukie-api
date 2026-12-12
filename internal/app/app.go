@@ -27,6 +27,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/inbox"
 	"github.com/durokukie/kukie-api/internal/llm"
 	"github.com/durokukie/kukie-api/internal/mail"
+	"github.com/durokukie/kukie-api/internal/modelcatalog"
 	"github.com/durokukie/kukie-api/internal/oidc"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
 	"github.com/durokukie/kukie-api/internal/report"
@@ -54,6 +55,8 @@ type App struct {
 	// Reports 는 보고서 본문을 뒤에서 만든다. ReportScheduler 는 매분 주간 보고서·멈춘 보고서를 본다 (main 이 띄운다).
 	Reports         *report.Generator
 	ReportScheduler *report.Scheduler
+	// GPU 는 EKS GPU 노드 그룹·사전 검사다 (시험에서 감사 로그를 본다).
+	GPU *cluster.GPUService
 }
 
 // New 는 의존성을 손으로 이어 붙인다(수동 의존성 주입). 화살표를 따라가면 무엇이 어디로 가는지 다 보인다.
@@ -159,6 +162,10 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	// AWS 계정 연결: 고객 역할을 Kukie OIDC 토큰으로 맡고(우리 AWS 자격 증명 없이), CloudShell 한 줄 코드는 Redis 에 Kotlin 과 같은 키로 둔다
 	awsSvc := cluster.NewAWSService(pool, logger, cipher, addresses, eksTokens, issuer, rdb.Client, cluster.AWSSettings{
 		StackName: awsCfg.StackName, ConsoleRegion: awsCfg.ConsoleRegion, Regions: awsCfg.Regions, WebAppURL: cfg.WebAppURL})
+	// GPU 화면: EKS 노드 그룹·사전 검사는 고객 역할로, 모델 후보는 허깅페이스에서 (Kotlin GpuClusterController·ModelCandidateController)
+	gpuSvc := cluster.NewGPUService(pool, cipher, eksTokens, cluster.GPUSettings{PrecheckImage: cfg.Cluster.GPU.PrecheckImage, WebAppURL: cfg.WebAppURL}, logger)
+	catalog := modelcatalog.NewService(pool, rdb.Client, modelcatalog.NewRestHuggingFace(cfg.HuggingFace.APIURL, cfg.HuggingFace.Token, logger),
+		modelcatalog.Settings{RefreshCooldown: cfg.HuggingFace.RefreshCooldown, RefreshLockTimeout: cfg.HuggingFace.RefreshLockTimeout}, logger)
 	reports := report.NewGenerator(pool, outline.New(outline.Config{
 		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
 		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},
@@ -188,6 +195,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			cluster.NewAWSHandler(awsSvc, authn),
 			cluster.NewAWSShellHandler(awsSvc),
 			cluster.NewInternalHandler(clusterSvc, internal, authn, clusterTokens),
+			cluster.NewGPUHandler(gpuSvc, authn),
+			modelcatalog.NewHandler(catalog, authn),
 			llm.NewHandler(llm.Targets{Redis: rdb.Client, Logger: logger,
 				Config: llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel}}, internal),
 			chat.NewHandler(chatSvc, authn),
@@ -201,5 +210,5 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer, OCI: ociGateway, EKS: eksTokens, Hosting: hostingSvc,
-		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger)}, nil
+		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger), GPU: gpuSvc}, nil
 }

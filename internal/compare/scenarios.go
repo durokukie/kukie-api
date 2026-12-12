@@ -430,6 +430,74 @@ func Scenario() []Step {
 		Step{Name: "full 로 바꾼 뒤 EKS 쓰기 호출", Inspect: awsCalls,
 			Want: []string{"AssociateAccessPolicy prod AmazonEKSClusterAdminPolicy", "DisassociateAccessPolicy prod AmazonEKSEditPolicy"}},
 		Step{Name: "EKS 클러스터 목록", As: "admin", Method: "GET", Path: "/clusters?teamId={{team}}"},
+	)
+
+	// GPU 노드 그룹·사전 검사 (Kotlin GpuClusterController). 위에서 연결을 full + GpuNodeControl + 패턴 prod 로 바꿨다.
+	// 노드 그룹은 서버마다 가짜 EKS 에, 사전 검사 Job·Pod 는 같은 가짜 Kubernetes API 에 있다.
+	gpu := func(path string) string { return "/clusters/{{eks}}/gpu" + path }
+	add(
+		Step{Name: "GPU 노드 그룹 (팀원)", As: "bob", Method: "GET", Path: gpu("/node-groups")},
+		Step{Name: "GPU 노드 그룹: kubeconfig 클러스터", As: "admin", Method: "GET", Path: "/clusters/{{cluster}}/gpu/node-groups"},
+		Step{Name: "GPU 노드 그룹: 남의 클러스터", As: "carol", Method: "GET", Path: gpu("/node-groups")},
+		Step{Name: "GPU 노드 그룹: 모양 틀린 id", As: "admin", Method: "GET", Path: "/clusters/nope/gpu/node-groups"},
+		Step{Name: "GPU 노드 수: 팀원", As: "bob", Method: "PUT", Path: gpu("/node-groups/gpu"), Body: `{"desired":1}`},
+		Step{Name: "GPU 노드 수: desired 없음", As: "admin", Method: "PUT", Path: gpu("/node-groups/gpu"), Body: `{}`},
+		Step{Name: "GPU 노드 수: desired null", As: "admin", Method: "PUT", Path: gpu("/node-groups/gpu"), Body: `{"desired":null}`},
+		Step{Name: "GPU 노드 수: max 넘음", As: "admin", Method: "PUT", Path: gpu("/node-groups/gpu"), Body: `{"desired":5}`},
+		Step{Name: "GPU 노드 수: GPU 아닌 그룹", As: "admin", Method: "PUT", Path: gpu("/node-groups/general"), Body: `{"desired":1}`},
+		Step{Name: "GPU 노드 수: 없는 그룹", As: "admin", Method: "PUT", Path: gpu("/node-groups/missing"), Body: `{"desired":1}`},
+		Step{Name: "GPU 노드 수: 이름 모양", As: "admin", Method: "PUT", Path: gpu("/node-groups/bad.name"), Body: `{"desired":1}`},
+		Step{Name: "GPU 노드 수: 같은 값", As: "admin", Method: "PUT", Path: gpu("/node-groups/gpu"), Body: `{"desired":0}`},
+		Step{Name: "GPU 노드 수 바꾸기", As: "admin", Method: "PUT", Path: gpu("/node-groups/gpu"), Body: `{"desired":1}`},
+		Step{Name: "GPU 노드 수 바꾼 EKS 호출", Inspect: awsCalls, Want: []string{"UpdateNodegroupConfig prod gpu desired=1 min=0 max=2"}},
+		Step{Name: "GPU 노드 그룹: 바뀐 뒤", As: "admin", Method: "GET", Path: gpu("/node-groups")},
+		Step{Name: "GPU 노드 수: kubeconfig 클러스터", As: "admin", Method: "PUT", Path: "/clusters/{{cluster}}/gpu/node-groups/gpu", Body: `{"desired":1}`},
+		Step{Name: "사전 검사: 팀원", As: "bob", Method: "POST", Path: gpu("/precheck")},
+		Step{Name: "사전 검사: kubeconfig 클러스터", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/gpu/precheck"},
+		Step{Name: "사전 검사 시작", As: "admin", Method: "POST", Path: gpu("/precheck"), Save: map[string]string{"precheck": "name"}},
+		Step{Name: "사전 검사 Job (가짜 Kubernetes)", Inspect: func(t *Target) any { return t.Kube.Jobs()[t.Vars["precheck"]] }},
+		Step{Name: "사전 검사: Pod 아직 없음", As: "admin", Method: "GET", Path: gpu("/precheck/{{precheck}}")},
+		Step{Name: "사전 검사 Pod: 이미지 못 받음", Hook: precheckPod(map[string]any{"phase": "Pending",
+			"containerStatuses": []any{map[string]any{"state": map[string]any{"waiting": map[string]any{"reason": "ImagePullBackOff"}}}}})},
+		Step{Name: "사전 검사: 이미지 못 받음", As: "admin", Method: "GET", Path: gpu("/precheck/{{precheck}}")},
+		Step{Name: "사전 검사 Pod: 끝남", Hook: precheckPod(map[string]any{"phase": "Succeeded", "containerStatuses": []any{map[string]any{"state": map[string]any{
+			"terminated": map[string]any{"message": `{"gateway":0,"huggingface":6,"registry":60}`}}}}})},
+		Step{Name: "사전 검사: 끝남", As: "admin", Method: "GET", Path: gpu("/precheck/{{precheck}}")},
+		Step{Name: "사전 검사 Pod: 약속과 다른 결과", Hook: precheckPod(map[string]any{"phase": "Succeeded", "containerStatuses": []any{map[string]any{"state": map[string]any{
+			"terminated": map[string]any{"message": `{"gateway":"<script>"}`}}}}})},
+		Step{Name: "사전 검사: 약속과 다른 결과", As: "admin", Method: "GET", Path: gpu("/precheck/{{precheck}}")},
+		Step{Name: "사전 검사: 이름 모양", As: "admin", Method: "GET", Path: gpu("/precheck/other-job")},
+		Step{Name: "사전 검사: 지워진 Job", As: "admin", Method: "GET", Path: gpu("/precheck/kukie-gpu-precheck-1")},
+		Step{Name: "사전 검사 결과: 팀원", As: "bob", Method: "GET", Path: gpu("/precheck/{{precheck}}")},
+	)
+
+	// 모델 즐겨찾기·후보 (Kotlin ModelFavoriteController·ModelCandidateController). 두 서버가 같은 가짜 허깅페이스를 부른다.
+	favorites := gpu("/model-favorites")
+	add(
+		Step{Name: "즐겨찾기: 처음", As: "bob", Method: "GET", Path: favorites},
+		Step{Name: "즐겨찾기 넣기", As: "admin", Method: "PUT", Path: favorites, Body: `{"model":"openai/gpt-oss-20b"}`},
+		Step{Name: "즐겨찾기 넣기: 순위 밖 모델", As: "admin", Method: "PUT", Path: favorites, Body: `{"model":"Qwen/Qwen3-32B"}`},
+		Step{Name: "즐겨찾기 넣기: 사라진 모델", As: "admin", Method: "PUT", Path: favorites, Body: `{"model":"gone/model-70B"}`},
+		Step{Name: "즐겨찾기 넣기: 같은 모델", As: "admin", Method: "PUT", Path: favorites, Body: `{"model":"openai/gpt-oss-20b"}`},
+		Step{Name: "즐겨찾기 넣기: 모양 틀림", As: "admin", Method: "PUT", Path: favorites, Body: `{"model":"no-slash"}`},
+		Step{Name: "즐겨찾기 넣기: 201자", As: "admin", Method: "PUT", Path: favorites, Body: `{"model":"a/` + strings.Repeat("x", 199) + `"}`},
+		Step{Name: "즐겨찾기 넣기: model 없음", As: "admin", Method: "PUT", Path: favorites, Body: `{}`},
+		Step{Name: "즐겨찾기 넣기: 팀원", As: "bob", Method: "PUT", Path: favorites, Body: `{"model":"openai/gpt-oss-20b"}`},
+		Step{Name: "즐겨찾기 빼기: 팀원", As: "bob", Method: "DELETE", Path: favorites, Body: `{"model":"openai/gpt-oss-20b"}`},
+		Step{Name: "즐겨찾기: 남의 클러스터", As: "carol", Method: "GET", Path: favorites},
+		Step{Name: "즐겨찾기 빼기: 없는 모델", As: "admin", Method: "DELETE", Path: favorites, Body: `{"model":"openai/none"}`},
+		Step{Name: "즐겨찾기 (팀원)", As: "bob", Method: "GET", Path: favorites},
+		Step{Name: "모델 후보: 갱신 전", As: "bob", Method: "GET", Path: "/gpu/model-candidates"},
+		Step{Name: "모델 후보: 로그인 안 함", Method: "GET", Path: "/gpu/model-candidates"},
+		Step{Name: "모델 후보 갱신: 관리자 아님", As: "bob", Method: "POST", Path: "/gpu/model-candidates/refresh"},
+		Step{Name: "모델 후보 갱신", As: "admin", Method: "POST", Path: "/gpu/model-candidates/refresh"},
+		Step{Name: "모델 후보 갱신: 방금 함", As: "admin", Method: "POST", Path: "/gpu/model-candidates/refresh"},
+		Step{Name: "모델 후보", As: "bob", Method: "GET", Path: "/gpu/model-candidates"},
+		Step{Name: "저장된 후보 행", Inspect: dbRows(`select model_id, params_b, size_gb, weight_gb, architecture, license, license_note, vllm_support,
+			gated, fits_gpus::text, likes, registered_on::text, display_order, previous_collected_at is null from tbl_model_candidate order by display_order`)},
+		Step{Name: "즐겨찾기 빼기", As: "admin", Method: "DELETE", Path: favorites, Body: `{"model":"Qwen/Qwen3-32B"}`},
+	)
+	add(
 		Step{Name: "EKS 후보: 다른 계정", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"210987654321"}`},
 		Step{Name: "AWS 연결 해제", As: "admin", Method: "DELETE", Path: conn("")},
 		Step{Name: "해제 뒤 EKS 쓰기 호출", Inspect: awsCalls, Want: []string{"DeleteAccessEntry prod"}},
@@ -719,5 +787,72 @@ func dbRow(query string) func(t *Target) any {
 			return err.Error()
 		}
 		return v
+	}
+}
+
+// precheckPod 는 이 서버가 띄운 사전 검사 Job 의 Pod 상태를 가짜 Kubernetes 에 둔다.
+func precheckPod(status map[string]any) func(context.Context, *Target) error {
+	return func(_ context.Context, t *Target) error {
+		t.Kube.SetPrecheckPod(t.Vars["precheck"], map[string]any{"metadata": map[string]any{"name": t.Vars["precheck"] + "-pod"}, "status": status})
+		return nil
+	}
+}
+
+// SetUpFakeHuggingFace 는 두 서버가 함께 부르는 가짜 허깅페이스의 목록이다. 회사별 상위·검증 모델·순위 밖 즐겨찾기·규칙에 걸리는 모델을 섞는다.
+func SetUpFakeHuggingFace(f *testsupport.FakeHuggingFace) {
+	with := func(m testsupport.FakeHFModel, edit func(*testsupport.FakeHFModel)) testsupport.FakeHFModel {
+		edit(&m)
+		return m
+	}
+	num := func(v float64) *float64 { return &v }
+	text := func(v string) *string { return &v }
+	f.Do(func(f *testsupport.FakeHuggingFace) {
+		f.Popular = []testsupport.FakeHFModel{
+			with(testsupport.HFModel("Qwen/q-1"), func(m *testsupport.FakeHFModel) { m.Downloads, m.WeightGB, m.UsedStorageGB = 99, num(30), num(31.24) }),
+			with(testsupport.HFModel("Qwen/q-2"), func(m *testsupport.FakeHFModel) { m.Downloads, m.WeightGB = 98, num(50) }),
+			with(testsupport.HFModel("Qwen/q-3"), func(m *testsupport.FakeHFModel) { m.Downloads = 97 }),
+			with(testsupport.HFModel("Qwen/q-4"), func(m *testsupport.FakeHFModel) { m.Downloads = 96 }),
+			with(testsupport.HFModel("Qwen/Qwen3-8B"), func(m *testsupport.FakeHFModel) { m.ParamsB = num(8.2) }),
+			with(testsupport.HFModel("Qwen/Qwen3-32B-GGUF"), func(m *testsupport.FakeHFModel) {}),
+			with(testsupport.HFModel("KRAFTON/Raon-1-mini-preview"), func(m *testsupport.FakeHFModel) {
+				m.ParamsB, m.Architecture, m.Gated, m.Downloads = num(28.8), text("Raon1MiniForCausalLM"), "auto", 10
+			}),
+			with(testsupport.HFModel("google/g-30B-base"), func(m *testsupport.FakeHFModel) { m.ParamsB = num(30) }),
+			with(testsupport.HFModel("upstage/solar"), func(m *testsupport.FakeHFModel) { m.Downloads, m.License = 50, text("other") }),
+			with(testsupport.HFModel("LGAI-EXAONE/EXAONE-4.0-32B"), func(m *testsupport.FakeHFModel) { m.License = text("exaone") }),
+			with(testsupport.HFModel("meta-llama/Llama-3.3-70B"), func(m *testsupport.FakeHFModel) {
+				m.ParamsB, m.License, m.Gated, m.WeightGB, m.Downloads = num(70.6), text("llama3.3"), "manual", num(141.1), 300
+			}),
+			with(testsupport.HFModel("nvidia/new-arch"), func(m *testsupport.FakeHFModel) { m.Architecture = text("Glm5NextForConditionalGeneration") }),
+			with(testsupport.GptOss20b(), func(m *testsupport.FakeHFModel) { m.Downloads = 800 }),
+		}
+		f.Models["openai/gpt-oss-120b"] = testsupport.GptOss120b()
+		f.Models["Qwen/Qwen3-32B"] = with(testsupport.HFModel("Qwen/Qwen3-32B"), func(m *testsupport.FakeHFModel) {
+			m.ParamsB, m.UsedStorageGB, m.WeightGB, m.License = num(32.8), num(66), num(66), text("apache-2.0")
+		})
+	})
+}
+
+// dbRows 는 쿼리의 모든 행을 글자로 준다 (두 DB 를 비교한다).
+func dbRows(query string) func(t *Target) any {
+	return func(t *Target) any {
+		rows, err := t.DB.Query(context.Background(), query)
+		if err != nil {
+			return err.Error()
+		}
+		defer rows.Close()
+		out := []any{}
+		for rows.Next() {
+			values, err := rows.Values()
+			if err != nil {
+				return err.Error()
+			}
+			row := []any{}
+			for _, v := range values {
+				row = append(row, fmt.Sprint(v))
+			}
+			out = append(out, row)
+		}
+		return out
 	}
 }

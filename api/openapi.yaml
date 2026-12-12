@@ -103,6 +103,71 @@ components:
       required:
         - token
       type: object
+    CandidateResponse:
+      additionalProperties: false
+      properties:
+        gated:
+          type: boolean
+        gpus:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        id:
+          type: string
+        license:
+          type: string
+        licenseNote:
+          type:
+            - string
+            - "null"
+        maxConcurrency:
+          format: int64
+          type:
+            - integer
+            - "null"
+        measuredGpu:
+          type:
+            - string
+            - "null"
+        measuredGpus:
+          format: int64
+          type:
+            - integer
+            - "null"
+        paramsB:
+          format: double
+          type: number
+        sizeGb:
+          format: double
+          type:
+            - number
+            - "null"
+        verified:
+          type: boolean
+        vllmNative:
+          type: boolean
+        weightGb:
+          format: double
+          type:
+            - number
+            - "null"
+      required:
+        - id
+        - paramsB
+        - sizeGb
+        - weightGb
+        - license
+        - licenseNote
+        - gated
+        - vllmNative
+        - gpus
+        - verified
+        - maxConcurrency
+        - measuredGpu
+        - measuredGpus
+      type: object
     CandidatesInputBody:
       additionalProperties: true
       properties:
@@ -115,6 +180,25 @@ components:
       required:
         - connectionId
         - accountId
+      type: object
+    CandidatesResponse:
+      additionalProperties: false
+      properties:
+        candidates:
+          items:
+            $ref: "#/components/schemas/CandidateResponse"
+          type:
+            - array
+            - "null"
+        generatedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+      required:
+        - generatedAt
+        - candidates
       type: object
     ClusterResponse:
       additionalProperties: false
@@ -880,6 +964,27 @@ components:
           type: string
       required:
         - reason
+      type: object
+    FavoriteInputBody:
+      additionalProperties: true
+      properties:
+        model:
+          description: 허깅페이스 org/name (3~200자)
+          type: string
+      required:
+        - model
+      type: object
+    FavoritesResponse:
+      additionalProperties: false
+      properties:
+        models:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - models
       type: object
     GpuInputBody:
       additionalProperties: true
@@ -2038,6 +2143,63 @@ components:
         - source
         - ossApiKeySet
       type: object
+    NodeGroupInputBody:
+      additionalProperties: true
+      properties:
+        desired:
+          format: int32
+          type: integer
+      required:
+        - desired
+      type: object
+    NodeGroupResponse:
+      additionalProperties: false
+      properties:
+        desired:
+          format: int32
+          type: integer
+        instanceTypes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        max:
+          format: int32
+          type: integer
+        min:
+          format: int32
+          type: integer
+        name:
+          type: string
+        status:
+          type: string
+      required:
+        - name
+        - instanceTypes
+        - status
+        - desired
+        - min
+        - max
+      type: object
+    NodeGroupsResponse:
+      additionalProperties: false
+      properties:
+        control:
+          type: boolean
+        nodeGroups:
+          items:
+            $ref: "#/components/schemas/NodeGroupResponse"
+          type:
+            - array
+            - "null"
+        supported:
+          type: boolean
+      required:
+        - supported
+        - control
+        - nodeGroups
+      type: object
     NotificationResponse:
       additionalProperties: false
       properties:
@@ -2354,6 +2516,45 @@ components:
         - appliedAt
         - createdAt
         - updatedAt
+      type: object
+    PrecheckCheck:
+      additionalProperties: false
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        target:
+          type: string
+      required:
+        - target
+        - status
+        - reason
+      type: object
+    PrecheckResponse:
+      additionalProperties: false
+      properties:
+        checks:
+          items:
+            $ref: "#/components/schemas/PrecheckCheck"
+          type:
+            - array
+            - "null"
+        state:
+          type: string
+      required:
+        - state
+        - checks
+      type: object
+    PrecheckStartResponse:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+      required:
+        - name
       type: object
     RefreshInputBody:
       additionalProperties: true
@@ -5067,6 +5268,235 @@ paths:
       summary: 이 클러스터를 쓰는 대화 수 (관리자)
       tags:
         - cluster
+  /clusters/{clusterId}/gpu/model-favorites:
+    delete:
+      operationId: remove-model-favorite
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FavoriteInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoritesResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 즐겨찾기에서 빼기 (팀 관리자). 없어도 성공
+      tags:
+        - gpu
+    get:
+      operationId: get-model-favorites
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoritesResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 클러스터의 즐겨찾기 모델 (넣은 순서)
+      tags:
+        - gpu
+    put:
+      operationId: add-model-favorite
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FavoriteInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoritesResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 즐겨찾기에 넣기 (팀 관리자). 이미 있으면 그대로
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/node-groups:
+    get:
+      operationId: get-gpu-node-groups
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeGroupsResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: EKS 의 GPU 노드 그룹과 노드 수를 바꿀 수 있는지 (EKS 가 아니면 supported=false)
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/node-groups/{name}:
+    put:
+      operationId: update-gpu-node-group
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeGroupInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeGroupResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: GPU 노드 그룹의 desired 바꾸기 (팀 관리자, 스택의 GpuNodeControl·GpuClusterPattern 필요)
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/precheck:
+    post:
+      operationId: start-gpu-precheck
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrecheckStartResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 애드온을 깔기 전 고객 클러스터에서 바깥으로 나갈 수 있는지 보는 Job 띄우기 (팀 관리자, AccessLevel full)
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/precheck/{name}:
+    get:
+      operationId: get-gpu-precheck
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrecheckResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 사전 검사 결과 (RUNNING·DONE·FAILED·EXPIRED·IMAGE_PULL_FAILED·UNSCHEDULABLE)
+      tags:
+        - gpu
   /clusters/{clusterId}/manifest-repos:
     get:
       operationId: get-manifest-repos
@@ -5537,6 +5967,50 @@ paths:
       summary: GitHub App Setup URL. 설치 뒤 GitHub 이 브라우저를 보낸다. 늘 웹 앱(/github-app/setup?result=…)으로 302
       tags:
         - gitops
+  /gpu/model-candidates:
+    get:
+      operationId: get-model-candidates
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidatesResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 저장된 모델 후보 (허깅페이스를 부르지 않는다). 아직 갱신한 적이 없으면 generatedAt 이 null
+      tags:
+        - gpu
+  /gpu/model-candidates/refresh:
+    post:
+      operationId: refresh-model-candidates
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidatesResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 허깅페이스에서 후보를 다시 모은다 (어느 팀이든 관리자). 성공하면 1분 동안 다시 못 부른다
+      tags:
+        - gpu
   /hosting/agent-keys:
     get:
       operationId: get-hosting-agent-keys

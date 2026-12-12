@@ -38,7 +38,26 @@ type FakeAWS struct {
 	Assumed []string
 	// Calls 는 받은 EKS 쓰기 호출이다 ("CreateAccessEntry prod", "AssociateAccessPolicy prod AmazonEKSEditPolicy [web]" 등).
 	Calls []string
+	// Nodegroups 는 클러스터 이름 → 관리형 노드 그룹이다.
+	Nodegroups map[string][]FakeNodegroup
+	// NodegroupReadError·NodegroupUpdateError 는 노드 그룹 읽기·desired 바꾸기에 줄 오류 종류다
+	// ("AccessDeniedException", "ResourceInUseException", "ClientException" 등). 비면 성공.
+	NodegroupReadError, NodegroupUpdateError string
 }
+
+// FakeNodegroup 은 관리형 노드 그룹 하나다.
+type FakeNodegroup struct {
+	Name          string
+	InstanceTypes []string
+	Status        string
+	Desired       int
+	Min           int
+	Max           int
+}
+
+// nodegroupErrors 는 오류 종류마다 EKS 가 주는 상태 코드다.
+var nodegroupErrors = map[string]int{"AccessDeniedException": 403, "ResourceInUseException": 409, "InvalidRequestException": 400,
+	"InvalidParameterException": 400, "ResourceNotFoundException": 404, "ClientException": 400}
 
 // FakeEKSCluster 는 가짜 EKS 클러스터 하나다.
 type FakeEKSCluster struct {
@@ -55,7 +74,7 @@ type FakeAccessEntry struct {
 // StartFakeAWS 를 띄운다. 끝나면 Close 한다.
 func StartFakeAWS() *FakeAWS {
 	f := &FakeAWS{Clusters: map[string][]FakeEKSCluster{}, DeniedRoles: map[string]bool{}, BrokenRoles: map[string]bool{}, DeniedClusters: map[string]bool{},
-		DeniedNamespaces: map[string]bool{}, Entries: map[string]map[string]*FakeAccessEntry{}}
+		DeniedNamespaces: map[string]bool{}, Entries: map[string]map[string]*FakeAccessEntry{}, Nodegroups: map[string][]FakeNodegroup{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	return f
 }
@@ -188,6 +207,10 @@ func (f *FakeAWS) eks(w http.ResponseWriter, method, region string, parts []stri
 		awsReply(w, 200, "", map[string]any{"cluster": body})
 		return
 	}
+	if len(parts) >= 3 && parts[2] == "node-groups" {
+		f.nodegroups(w, method, c.Name, parts[3:], raw)
+		return
+	}
 	if len(parts) < 3 || parts[2] != "access-entries" {
 		notFound("path")
 		return
@@ -296,5 +319,70 @@ func (f *FakeAWS) eks(w http.ResponseWriter, method, region string, parts []stri
 		awsReply(w, 200, "", map[string]any{})
 	default:
 		notFound("path")
+	}
+}
+
+// nodegroups 는 ListNodegroups·DescribeNodegroup·UpdateNodegroupConfig 다.
+func (f *FakeAWS) nodegroups(w http.ResponseWriter, method, clusterName string, rest []string, raw []byte) {
+	fail := func(errType string) bool {
+		if errType == "" {
+			return false
+		}
+		awsReply(w, nodegroupErrors[errType], errType, map[string]string{"message": errType})
+		return true
+	}
+	groups := f.Nodegroups[clusterName]
+	find := func(name string) int {
+		for i, g := range groups {
+			if g.Name == name {
+				return i
+			}
+		}
+		return -1
+	}
+	switch {
+	case len(rest) == 0 && method == http.MethodGet:
+		if fail(f.NodegroupReadError) {
+			return
+		}
+		names := []string{}
+		for _, g := range groups {
+			names = append(names, g.Name)
+		}
+		awsReply(w, 200, "", map[string]any{"nodegroups": names})
+	case len(rest) == 1 && method == http.MethodGet:
+		if fail(f.NodegroupReadError) {
+			return
+		}
+		i := find(rest[0])
+		if i < 0 {
+			awsReply(w, 404, "ResourceNotFoundException", map[string]string{"message": "No node group found for name: " + rest[0]})
+			return
+		}
+		g := groups[i]
+		awsReply(w, 200, "", map[string]any{"nodegroup": map[string]any{"nodegroupName": g.Name, "clusterName": clusterName,
+			"instanceTypes": g.InstanceTypes, "status": g.Status,
+			"scalingConfig": map[string]any{"minSize": g.Min, "maxSize": g.Max, "desiredSize": g.Desired}}})
+	case len(rest) == 2 && rest[1] == "update-config" && method == http.MethodPost:
+		if fail(f.NodegroupUpdateError) {
+			return
+		}
+		i := find(rest[0])
+		if i < 0 {
+			awsReply(w, 404, "ResourceNotFoundException", map[string]string{"message": "No node group found for name: " + rest[0]})
+			return
+		}
+		var in struct {
+			ScalingConfig struct {
+				MinSize, MaxSize, DesiredSize int
+			} `json:"scalingConfig"`
+		}
+		_ = json.Unmarshal(raw, &in)
+		sc := in.ScalingConfig
+		f.Calls = append(f.Calls, fmt.Sprintf("UpdateNodegroupConfig %s %s desired=%d min=%d max=%d", clusterName, rest[0], sc.DesiredSize, sc.MinSize, sc.MaxSize))
+		groups[i].Desired, groups[i].Status = sc.DesiredSize, "UPDATING"
+		awsReply(w, 200, "", map[string]any{"update": map[string]any{"id": "fake-update", "status": "InProgress", "type": "ConfigUpdate"}})
+	default:
+		awsReply(w, 404, "ResourceNotFoundException", map[string]string{"message": "path not found"})
 	}
 }
