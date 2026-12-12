@@ -291,6 +291,15 @@ components:
       required:
         - url
       type: object
+    ConnectInputBody1:
+      additionalProperties: false
+      properties:
+        repository:
+          description: 연결할 레포. 목록의 installation.repositories 에 있는 fullName
+          type: string
+      required:
+        - repository
+      type: object
     ConnectRoleInputBody:
       additionalProperties: true
       properties:
@@ -938,6 +947,622 @@ components:
         - runId
         - agentMessages
       type: object
+    HostingAccount:
+      additionalProperties: false
+      properties:
+        id:
+          format: int64
+          type: integer
+        login:
+          type:
+            - string
+            - "null"
+        type:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - login
+        - type
+      type: object
+    HostingAgentKeyResponse:
+      additionalProperties: false
+      properties:
+        createdAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        id:
+          type: string
+        lastUsedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+      required:
+        - id
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+      type: object
+    HostingAgentLoginRequestResponse:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        requestedAt:
+          description: 에이전트가 로그인을 시작한 시각. 지금 요청한 것이 아니면 남에게 받은 코드일 수 있다
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+      required:
+        - code
+        - requestedAt
+      type: object
+    HostingAgentLoginResponse:
+      additionalProperties: false
+      properties:
+        code:
+          description: 허용 화면에 보이는 코드
+          type: string
+        expiresIn:
+          format: int64
+          type: integer
+        loginUrl:
+          description: 허용 화면 주소({WEB_APP_URL}/?go=agent&code=<code>)
+          type: string
+        pollToken:
+          description: 에이전트가 토큰을 받을 때 쓰는 값. 사용자에게 보여 주지 않는다
+          type: string
+      required:
+        - code
+        - loginUrl
+        - pollToken
+        - expiresIn
+      type: object
+    HostingAppRecordResponse:
+      additionalProperties: false
+      properties:
+        app:
+          $ref: "#/components/schemas/HostingAppResponse"
+        deployments:
+          items:
+            $ref: "#/components/schemas/HostingDeployment"
+          type:
+            - array
+            - "null"
+        exportedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        runtime:
+          $ref: "#/components/schemas/HostingRuntimeResponse"
+      required:
+        - exportedAt
+        - app
+        - runtime
+        - deployments
+      type: object
+    HostingAppResponse:
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+        config:
+          $ref: "#/components/schemas/HostingConfig"
+        latest:
+          $ref: "#/components/schemas/HostingLatest"
+        repository:
+          type:
+            - string
+            - "null"
+        suspended:
+          $ref: "#/components/schemas/HostingSuspensionResponse"
+        uploaded:
+          type: boolean
+        url:
+          type: string
+      required:
+        - app
+        - repository
+        - uploaded
+        - url
+        - config
+        - latest
+        - suspended
+      type: object
+    HostingAppsResponse:
+      additionalProperties: false
+      properties:
+        appLimit:
+          format: int64
+          type: integer
+        apps:
+          items:
+            $ref: "#/components/schemas/HostingAppResponse"
+          type:
+            - array
+            - "null"
+        closesOn:
+          description: 서비스 종료일. 이날 앱과 데이터가 지워진다
+          type: string
+        githubLogin:
+          description: 연결한 GitHub 계정명. null 이면 Kukie 계정으로 쓰고 있어 업로드로만 배포한다
+          type:
+            - string
+            - "null"
+        installUrl:
+          description: GitHub HostingApp 설치 페이지
+          type: string
+        installation:
+          $ref: "#/components/schemas/HostingInstallationResponse"
+          description: GitHub HostingApp 설치. null 이면 HostingApp 을 아직 설치하지 않았다
+        joined:
+          description: 호스팅을 쓸 수 있는 계정인지. false 면 사용 신청(POST /hosting/membership)을 먼저 해야 한다
+          type: boolean
+        skippedPush:
+          $ref: "#/components/schemas/SkippedPushResponse"
+          description: 배포를 시작하지 못한 마지막 요청이나 push. 없으면 null
+        team:
+          description: 앱 주소에 들어가는 팀 이름(<앱>--<팀>)
+          type: string
+      required:
+        - githubLogin
+        - team
+        - joined
+        - closesOn
+        - appLimit
+        - apps
+        - skippedPush
+        - installation
+        - installUrl
+      type: object
+    HostingBuild:
+      additionalProperties: false
+      properties:
+        corrected:
+          type:
+            - string
+            - "null"
+        files:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        method:
+          type: string
+        providers:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        retried:
+          type:
+            - boolean
+            - "null"
+        start:
+          type:
+            - string
+            - "null"
+        versions:
+          additionalProperties:
+            type: string
+          type: object
+      required:
+        - method
+        - providers
+        - versions
+        - start
+        - corrected
+        - retried
+        - files
+      type: object
+    HostingCommandResponse:
+      additionalProperties: false
+      properties:
+        commandId:
+          description: 배포 시작과 재배포는 앱의 latest.commandId 가 이 값이 되면 시작된 것이다
+          type: string
+      required:
+        - commandId
+      type: object
+    HostingCommit:
+      additionalProperties: false
+      properties:
+        message:
+          type:
+            - string
+            - "null"
+        sha:
+          type: string
+      required:
+        - sha
+        - message
+      type: object
+    HostingConfig:
+      additionalProperties: false
+      properties:
+        database:
+          type:
+            - boolean
+            - "null"
+        manual:
+          type:
+            - boolean
+            - "null"
+        port:
+          format: int64
+          type: integer
+        size:
+          type: string
+        source:
+          type: string
+        start:
+          type:
+            - string
+            - "null"
+      required:
+        - port
+        - size
+        - source
+        - start
+        - manual
+        - database
+      type: object
+    HostingDbExportResponse:
+      additionalProperties: false
+      properties:
+        bytes:
+          format: int64
+          type:
+            - integer
+            - "null"
+        downloadUrl:
+          description: succeeded 일 때 .sql.gz 를 받는 주소. 10분 동안 쓸 수 있다
+          type:
+            - string
+            - "null"
+        exportId:
+          type: string
+        failure:
+          $ref: "#/components/schemas/HostingFailure"
+        phase:
+          description: running, succeeded, failed
+          type: string
+        startedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        updatedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+      required:
+        - exportId
+        - phase
+        - bytes
+        - failure
+        - startedAt
+        - updatedAt
+        - downloadUrl
+      type: object
+    HostingDbExportsResponse:
+      additionalProperties: false
+      properties:
+        exports:
+          description: 최신순, 10건까지
+          items:
+            $ref: "#/components/schemas/HostingDbExportResponse"
+          type:
+            - array
+            - "null"
+      required:
+        - exports
+      type: object
+    HostingDeployment:
+      additionalProperties: false
+      properties:
+        build:
+          $ref: "#/components/schemas/HostingBuild"
+        commandId:
+          type:
+            - string
+            - "null"
+        commit:
+          $ref: "#/components/schemas/HostingCommit"
+        config:
+          $ref: "#/components/schemas/HostingConfig"
+        deploymentId:
+          type: string
+        failure:
+          $ref: "#/components/schemas/HostingFailure"
+        hasLog:
+          type: boolean
+        imageReused:
+          type: boolean
+        owner:
+          $ref: "#/components/schemas/HostingAccount"
+        phase:
+          type: string
+        repo:
+          $ref: "#/components/schemas/HostingRepo"
+        retry:
+          $ref: "#/components/schemas/HostingRetryRef"
+        source:
+          $ref: "#/components/schemas/HostingSource"
+        startedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        step:
+          type:
+            - string
+            - "null"
+        stepAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        trigger:
+          type: string
+        updatedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - version
+        - deploymentId
+        - phase
+        - trigger
+        - commandId
+        - commit
+        - config
+        - build
+        - imageReused
+        - hasLog
+        - failure
+        - step
+        - stepAt
+        - retry
+        - startedAt
+        - updatedAt
+        - owner
+        - repo
+        - source
+      type: object
+    HostingExit:
+      additionalProperties: false
+      properties:
+        at:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        exitCode:
+          format: int64
+          type: integer
+        reason:
+          type: string
+      required:
+        - reason
+        - exitCode
+        - at
+      type: object
+    HostingFailure:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+        - code
+        - message
+      type: object
+    HostingHistoryResponse:
+      additionalProperties: false
+      properties:
+        apps:
+          description: 지운 앱과, 지우고 같은 이름으로 다시 만든 앱의 그 전 세대. 최근 배포순, 20개까지
+          items:
+            $ref: "#/components/schemas/HostingPastAppResponse"
+          type:
+            - array
+            - "null"
+      required:
+        - apps
+      type: object
+    HostingInstallationResponse:
+      additionalProperties: false
+      properties:
+        allowed:
+          type: boolean
+        repositories:
+          items:
+            $ref: "#/components/schemas/HostingRepoItem"
+          type:
+            - array
+            - "null"
+      required:
+        - allowed
+        - repositories
+      type: object
+    HostingLatest:
+      additionalProperties: false
+      properties:
+        at:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        commandId:
+          type:
+            - string
+            - "null"
+        commit:
+          $ref: "#/components/schemas/HostingCommit"
+        deploymentId:
+          type: string
+        phase:
+          type: string
+      required:
+        - deploymentId
+        - commandId
+        - phase
+        - commit
+        - at
+      type: object
+    HostingPastAppResponse:
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+        deployments:
+          items:
+            $ref: "#/components/schemas/HostingDeployment"
+          type:
+            - array
+            - "null"
+        generation:
+          type: string
+        repository:
+          type:
+            - string
+            - "null"
+        uploaded:
+          type: boolean
+      required:
+        - app
+        - generation
+        - repository
+        - uploaded
+        - deployments
+      type: object
+    HostingRepo:
+      additionalProperties: false
+      properties:
+        fullName:
+          type: string
+        id:
+          format: int64
+          type:
+            - integer
+            - "null"
+      required:
+        - id
+        - fullName
+      type: object
+    HostingRepoItem:
+      additionalProperties: false
+      properties:
+        fullName:
+          type: string
+        id:
+          format: int64
+          type:
+            - integer
+            - "null"
+        private:
+          type: boolean
+      required:
+        - id
+        - fullName
+        - private
+      type: object
+    HostingRetryRef:
+      additionalProperties: false
+      properties:
+        of:
+          type: string
+        start:
+          type: string
+      required:
+        - of
+        - start
+      type: object
+    HostingRuntimeResponse:
+      additionalProperties: false
+      properties:
+        lastExit:
+          $ref: "#/components/schemas/HostingExit"
+        ready:
+          format: int64
+          type: integer
+        replicas:
+          format: int64
+          type: integer
+        restarts:
+          format: int64
+          type: integer
+        since:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        state:
+          description: running, starting, crashing, sleeping. 모르는 값도 올 수 있다
+          type: string
+      required:
+        - state
+        - replicas
+        - ready
+        - restarts
+        - lastExit
+        - since
+      type: object
+    HostingSource:
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+      required:
+        - type
+      type: object
+    HostingSuspensionResponse:
+      additionalProperties: false
+      properties:
+        at:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        code:
+          type: string
+      required:
+        - code
+        - at
+      type: object
     InboxResponse:
       additionalProperties: false
       properties:
@@ -1181,6 +1806,13 @@ components:
             - "null"
       required:
         - keys
+      type: object
+    JoinInputBody:
+      additionalProperties: false
+      properties:
+        agreed:
+          description: 서비스 종료일(closesOn)에 앱과 데이터가 지워진다는 안내에 동의했는지. true 여야 신청됩니다
+          type: boolean
       type: object
     LinkInputBody:
       additionalProperties: true
@@ -2159,6 +2791,36 @@ components:
         - zone
         - cidr
       type: object
+    SkippedPushResponse:
+      additionalProperties: false
+      properties:
+        app:
+          type:
+            - string
+            - "null"
+        at:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        commandId:
+          type:
+            - string
+            - "null"
+        reason:
+          type: string
+        repository:
+          type:
+            - string
+            - "null"
+      required:
+        - repository
+        - app
+        - commandId
+        - reason
+        - at
+      type: object
     StartAWSInputBody:
       additionalProperties: true
       properties:
@@ -2167,6 +2829,17 @@ components:
           type: string
       required:
         - teamId
+      type: object
+    StartInputBody:
+      additionalProperties: false
+      properties:
+        repository:
+          description: 배포할 레포. 목록의 installation.repositories 에 있는 fullName
+          examples:
+            - Recklehs/shop
+          type: string
+      required:
+        - repository
       type: object
     StartRunInputBody:
       additionalProperties: true
@@ -4706,6 +5379,615 @@ paths:
       summary: GitHub App Setup URL. 설치 뒤 GitHub 이 브라우저를 보낸다. 늘 웹 앱(/github-app/setup?result=…)으로 302
       tags:
         - gitops
+  /hosting/agent-keys:
+    get:
+      operationId: get-hosting-agent-keys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/HostingAgentKeyResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 연결한 코딩 에이전트 (쓸 수 있는 키, 최근에 쓴 것부터)
+      tags:
+        - hosting
+  /hosting/agent-keys/{keyId}:
+    delete:
+      operationId: revoke-hosting-agent-key
+      parameters:
+        - in: path
+          name: keyId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 에이전트 끊기 (남의 키여도 204)
+      tags:
+        - hosting
+  /hosting/agent/login:
+    post:
+      operationId: start-hosting-agent-login
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAgentLoginResponse"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 코딩 에이전트 로그인 시작 (코드·허용 화면 주소·pollToken, 서버 전체 1분 120번)
+      tags:
+        - hosting-agent
+  /hosting/agent/login/{code}:
+    get:
+      operationId: get-hosting-agent-login
+      parameters:
+        - description: 허용 화면의 코드 (ABCD-EFGH, 대소문자·하이픈 무시)
+          in: path
+          name: code
+          required: true
+          schema:
+            description: 허용 화면의 코드 (ABCD-EFGH, 대소문자·하이픈 무시)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAgentLoginRequestResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 허용 화면이 보여 줄 로그인 요청
+      tags:
+        - hosting
+  /hosting/agent/login/{code}/approve:
+    post:
+      operationId: approve-hosting-agent-login
+      parameters:
+        - description: 허용 화면의 코드 (ABCD-EFGH, 대소문자·하이픈 무시)
+          in: path
+          name: code
+          required: true
+          schema:
+            description: 허용 화면의 코드 (ABCD-EFGH, 대소문자·하이픈 무시)
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 에이전트 로그인 허용
+      tags:
+        - hosting
+  /hosting/agent/login/{code}/deny:
+    post:
+      operationId: deny-hosting-agent-login
+      parameters:
+        - description: 허용 화면의 코드 (ABCD-EFGH, 대소문자·하이픈 무시)
+          in: path
+          name: code
+          required: true
+          schema:
+            description: 허용 화면의 코드 (ABCD-EFGH, 대소문자·하이픈 무시)
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 에이전트 로그인 거부
+      tags:
+        - hosting
+  /hosting/agent/token:
+    post:
+      operationId: poll-hosting-agent-token
+      parameters:
+        - description: 로그인 시작이 준 pollToken (폼 본문으로 보낸다)
+          explode: false
+          in: query
+          name: pollToken
+          schema:
+            description: 로그인 시작이 준 pollToken (폼 본문으로 보낸다)
+            type: string
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: "허용을 기다려 에이전트 키 받기. 허용되면 200 text/plain 'Authorization: Bearer hk_…', 아직이면 202 {\"status\":\"pending\"}"
+      tags:
+        - hosting-agent
+  /hosting/apps:
+    get:
+      operationId: get-hosting-apps
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAppsResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 내 호스팅 앱 목록 (가입 여부, 허용한 레포, 건너뛴 push)
+      tags:
+        - hosting
+    post:
+      operationId: start-hosting-app
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartInputBody"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 허용한 레포로 앱 시작 (배포기에 deploy 명령)
+      tags:
+        - hosting
+  /hosting/apps/{app}:
+    delete:
+      operationId: delete-hosting-app
+      parameters:
+        - description: 앱 이름
+          in: path
+          name: app
+          required: true
+          schema:
+            description: 앱 이름
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 앱 지우기 (배포기에 delete 명령)
+      tags:
+        - hosting
+  /hosting/apps/{app}/connect:
+    post:
+      operationId: connect-hosting-app
+      parameters:
+        - in: path
+          name: app
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectInputBody1"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 업로드 앱에 레포 잇기
+      tags:
+        - hosting
+  /hosting/apps/{app}/deployments/{deploymentId}/log:
+    get:
+      operationId: get-hosting-build-log
+      parameters:
+        - in: path
+          name: app
+          required: true
+          schema:
+            type: string
+        - description: 배포 id (yyyyMMdd'T'HHmmss'Z'-<7자리 hex>)
+          in: path
+          name: deploymentId
+          required: true
+          schema:
+            description: 배포 id (yyyyMMdd'T'HHmmss'Z'-<7자리 hex>)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 빌드 로그 (text/plain)
+      tags:
+        - hosting
+  /hosting/apps/{app}/logs:
+    get:
+      operationId: get-hosting-runtime-log
+      parameters:
+        - in: path
+          name: app
+          required: true
+          schema:
+            type: string
+        - description: ISO-8601 시각. 없으면 to 의 1시간 전
+          explode: false
+          in: query
+          name: from
+          schema:
+            description: ISO-8601 시각. 없으면 to 의 1시간 전
+            type: string
+        - description: ISO-8601 시각. 없으면 지금
+          explode: false
+          in: query
+          name: to
+          schema:
+            description: ISO-8601 시각. 없으면 지금
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 실행 로그 (text/plain, 기본 최근 1시간, 31일까지, 10MB 까지)
+      tags:
+        - hosting
+  /hosting/apps/{app}/record:
+    get:
+      operationId: export-hosting-app-record
+      parameters:
+        - description: 앱 이름
+          in: path
+          name: app
+          required: true
+          schema:
+            description: 앱 이름
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAppRecordResponse"
+          description: OK
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 앱 기록 내려받기 (앱·상태·배포 기록 전부)
+      tags:
+        - hosting
+  /hosting/apps/{app}/redeploy:
+    post:
+      operationId: redeploy-hosting-app
+      parameters:
+        - description: 앱 이름
+          in: path
+          name: app
+          required: true
+          schema:
+            description: 앱 이름
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 다시 배포 (업로드 앱은 마지막 업로드를 다시 보낸다)
+      tags:
+        - hosting
+  /hosting/db/exports:
+    get:
+      operationId: get-hosting-db-exports
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingDbExportsResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 DB 내보내기 목록 (최신 10건)
+      tags:
+        - hosting
+    post:
+      operationId: start-hosting-db-export
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀 DB 내보내기 요청 (팀마다 10분에 한 번)
+      tags:
+        - hosting
+  /hosting/history:
+    get:
+      operationId: get-hosting-history
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingHistoryResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 지운 앱의 배포 기록
+      tags:
+        - hosting
+  /hosting/history/{app}/{generation}/deployments/{deploymentId}/log:
+    get:
+      operationId: get-hosting-past-build-log
+      parameters:
+        - in: path
+          name: app
+          required: true
+          schema:
+            type: string
+        - description: 앱 세대 (앱을 처음 만든 시각)
+          in: path
+          name: generation
+          required: true
+          schema:
+            description: 앱 세대 (앱을 처음 만든 시각)
+            type: string
+        - in: path
+          name: deploymentId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 지운 앱의 빌드 로그 (text/plain)
+      tags:
+        - hosting
+  /hosting/membership:
+    post:
+      operationId: join-hosting
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinInputBody"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 호스팅 사용 신청 (배포기에 join 명령)
+      tags:
+        - hosting
   /inbox:
     get:
       operationId: get-inbox

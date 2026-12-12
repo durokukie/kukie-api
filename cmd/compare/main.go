@@ -148,6 +148,15 @@ func run() error {
 			f.Clusters["ap-northeast-2"] = []testsupport.FakeEKSCluster{{Name: "prod", Status: "ACTIVE", Version: "1.33", Endpoint: kube.URL, CAData: kube.CAData}}
 		})
 	}
+	// 서버마다 가짜 호스팅 상태 버킷(S3)·명령 큐(SQS). 두 서버 모두 AWS SDK 표준 변수 AWS_ENDPOINT_URL_S3·_SQS 로 이 주소(127.0.0.1)를 부른다.
+	// 버킷 이름에 밑줄을 넣어 두 SDK 모두 경로 방식(/<버킷>/<키>)으로 부르게 한다
+	kotlinHosting, goHosting := testsupport.StartFakeHostingAWS(), testsupport.StartFakeHostingAWS()
+	defer kotlinHosting.Close()
+	defer goHosting.Close()
+	hostingEnv := func(f *testsupport.FakeHostingAWS) []string {
+		return []string{"HOSTING_STATE_BUCKET=kukie_hosting_state", "HOSTING_COMMANDS_QUEUE_URL=" + f.QueueURL(), "AWS_ENDPOINT_URL_S3=" + f.URL,
+			"AWS_ENDPOINT_URL_SQS=" + f.URL, "HOSTING_GITHUBAPP=kukie-hosting-dev", "HOSTING_AGENTPOLLWAIT=1s", "HOSTING_AGENTDEPLOYWAIT=1s"}
+	}
 	cipher, err := cluster.NewCipher(credentialKey)
 	if err != nil {
 		return err
@@ -173,6 +182,7 @@ func run() error {
 		"SPRING_DATASOURCE_PASSWORD="+password, "SPRING_DATA_REDIS_DATABASE=0", "GITHUB_APP_PRIVATE_KEY="+kotlinGH.PEM,
 		"OSS_LLM_BASE_URL="+kotlinLLM.URL+"/v1", "AWS_ENDPOINT_URL_STS="+kotlinAWS.URL, "AWS_ENDPOINT_URL_EKS="+kotlinAWS.URL)...)
 	kotlinCmd.Env = append(kotlinCmd.Env, ociEnv(kotlinOCI)...)
+	kotlinCmd.Env = append(kotlinCmd.Env, hostingEnv(kotlinHosting)...)
 	goCmd := exec.CommandContext(ctx, *goBin)
 	goCmd.Env = append(os.Environ(), append(common,
 		"DATABASE_URL="+dbURL["kukie_go"], "SPRING_DATA_REDIS_DATABASE=1", "SERVER_PORT="+goPort, "LOG_FORMAT=text",
@@ -180,6 +190,7 @@ func run() error {
 		"GITHUB_APP_API_URL="+goGH.URL, "GITHUB_APP_WEB_URL="+goGH.URL, "GITHUB_APP_PRIVATE_KEY="+goGH.PEM,
 		"OSS_LLM_BASE_URL="+goLLM.URL+"/v1", "AWS_ENDPOINT_URL_STS="+goAWS.URL, "AWS_ENDPOINT_URL_EKS="+goAWS.URL)...)
 	goCmd.Env = append(goCmd.Env, ociEnv(goOCI)...)
+	goCmd.Env = append(goCmd.Env, hostingEnv(goHosting)...)
 	for name, cmd := range map[string]*exec.Cmd{"kotlin": kotlinCmd, "go": goCmd} {
 		f, err := os.Create(*logs + "/" + name + ".log")
 		if err != nil {
@@ -207,18 +218,21 @@ func run() error {
 			return err
 		}
 	}
-	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM, oci *testsupport.FakeOCIDomain, fakeAWS *testsupport.FakeAWS) (*compare.Target, error) {
+	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM, oci *testsupport.FakeOCIDomain, fakeAWS *testsupport.FakeAWS,
+		fakeHosting *testsupport.FakeHostingAWS) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, AWS: fakeAWS, Cipher: cipher, Tokens: tokens,
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, AWS: fakeAWS, Hosting: fakeHosting,
+			Cipher: cipher, Tokens: tokens,
 			Vars: map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token,
 				"realServer": *realServer, "realCA": *realCA, "realToken": *realToken},
-			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>"}}, err
+			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>",
+				fakeHosting.URL: "<fake-s3>"}}, err
 	}
-	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI, kotlinAWS)
+	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI, kotlinAWS, kotlinHosting)
 	if err != nil {
 		return err
 	}
-	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM, goOCI, goAWS)
+	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM, goOCI, goAWS, goHosting)
 	if err != nil {
 		return err
 	}

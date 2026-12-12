@@ -25,11 +25,13 @@ var ErrLastAdminOfTeam = apperr.New(http.StatusConflict, "LAST_ADMIN_OF_TEAM",
 //
 // 다른 팀원이 있는 팀의 유일한 관리자면 거절한다. 혼자인 팀은 같이 지우고, 개인 대화·개인 보고서·알림·서빙 접근·호스팅 에이전트
 // 키를 정리한 뒤 회원 행을 익명화한다. 팀 공유 대화·보고서와 등록한 클러스터는 팀 자료라 남긴다.
-// Kotlin 은 커밋 뒤에 회원의 호스팅 앱 삭제 명령도 보낸다(HostingWithdrawalListener). 호스팅은 아직 옮기지 않아 여기서는 하지 않는다.
+// 커밋 뒤에는 회원의 호스팅 앱 삭제 명령을 보낸다 (Kotlin HostingWithdrawalListener, AfterCommit 에 붙인 것).
 type Withdrawal struct {
 	db       *pgxpool.Pool
 	sessions *auth.SessionStore
 	now      func() time.Time
+	// AfterCommit 은 탈퇴가 커밋된 뒤 부른다. GitHub 연결은 익명화 전 값이다 (Kotlin UserWithdrawn 이벤트).
+	AfterCommit func(ctx context.Context, userID uuid.UUID, githubID *int64, githubLogin *string)
 }
 
 // NewWithdrawal 을 만든다.
@@ -40,9 +42,11 @@ func NewWithdrawal(db *pgxpool.Pool, sessions *auth.SessionStore) *Withdrawal {
 // Withdraw 는 한 트랜잭션에서 정리하고, 끝나면 모든 로그인 세션을 지운다.
 func (w *Withdrawal) Withdraw(ctx context.Context, userID uuid.UUID) error {
 	now := w.now().UTC()
+	var before store.TblUser
 	err := pgx.BeginTxFunc(ctx, w.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		if _, err := q.LockUserByID(ctx, userID); err != nil {
+		var err error
+		if before, err = q.LockUserByID(ctx, userID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrUserNotFound
 			}
@@ -77,6 +81,9 @@ func (w *Withdrawal) Withdraw(ctx context.Context, userID uuid.UUID) error {
 	})
 	if err != nil {
 		return err
+	}
+	if w.AfterCommit != nil {
+		w.AfterCommit(ctx, userID, before.GithubID, before.GithubLogin)
 	}
 	return w.sessions.DeleteAll(ctx, userID)
 }

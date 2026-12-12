@@ -14,6 +14,8 @@ import (
 const (
 	TypeAccess  = "access"
 	TypeRefresh = "refresh"
+	// TypeHostingAgent 는 호스팅 에이전트 토큰이다 (1시간). 에이전트 API(RequiredAgent)만 받는다.
+	TypeHostingAgent = "hosting_agent"
 )
 
 // claims 는 Kotlin(jjwt)이 만드는 토큰과 같은 필드다.
@@ -70,6 +72,11 @@ func (t *Tokens) sign(userID uuid.UUID, sessionID, typ string, ttl time.Duration
 	}
 	// jjwt 는 헤더에 alg 만 넣는다. golang-jwt 는 typ:"JWT" 도 넣지만, 읽는 쪽은 둘 다 상관하지 않는다.
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(t.key)
+}
+
+// HostingAgent 는 호스팅 에이전트 토큰을 만든다 (Kotlin generateHostingAgentToken, 1시간).
+func (t *Tokens) HostingAgent(userID uuid.UUID) (string, error) {
+	return t.sign(userID, "", TypeHostingAgent, time.Hour)
 }
 
 // Parse 는 서명·만료를 확인하고 종류가 want 인지 본다.

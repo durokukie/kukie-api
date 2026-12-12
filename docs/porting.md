@@ -40,15 +40,16 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | Oracle 계정 연결·OKE 등록 | `POST /clusters/oci/install-code`, `GET /oci/install/{code}/script`, `POST /oci/install/{code}/complete`, `GET /oci/uninstall/{name}/script`, `GET /clusters/oci/connections`, `DELETE /clusters/oci/connections/{id}`, `GET …/{id}/candidates`, `POST …/{id}/clusters` (`HttpOciAccessGateway` 전부: 토큰 교환 거절·접근 거부·닿지 못함, 세션 401 이면 한 번 다시 맞바꿈, 리소스 검색·컴파트먼트 BFS·리전별 후보, kubeconfig 내려받기, 본문 있는 서명. `CLUSTER_OCI_TRUSTKEYMODE`·`SIGNINGCERTIFICATE`·`*ENDPOINT`) | #35 | ✅ (`OciConnectionIntegrationTest` 16 경우·`HttpOciAccessGatewayTest`·`OciInstallScriptTest` — 서명을 확인하는 가짜 OCI 와 TLS 가짜 Kubernetes 에 진짜로 닿는다. 연결 마치기는 고객 identity domain 주소를 가짜로 돌린다) | ✅ (#35 비교 다름 0. 연결 마치기는 검사까지만: 고객 identity domain 주소만 받아 가짜로 돌릴 수 없다) | ❌ (실제 OCI 테넌시로 안 해 봄) |
 | AWS 계정 연결·EKS 등록 | `POST`·`GET /clusters/aws/connections`, `DELETE …/{id}`, `GET …/{id}/template`, `POST …/{id}/role`, `POST …/{id}/install-code`, `GET /aws/install/{code}/template`, `POST /aws/install/{code}/complete`, `POST /clusters/aws/candidates`, `POST /clusters/aws` (`AwsEksAccessGateway` 중 이 경로들이 쓰는 것: verify·roleExists·listClusters·describeCluster·registerSelf·selfEntrySettled·unregisterSelf·changeAccessLevel·namespaceStatus. 템플릿 v7 사본을 넣어 `AwsAccessTemplate` 처럼 줄 단위로 채움. Redis `aws-install-code:*` 키가 Kotlin 과 같다. `CLUSTER_AWS_*`, `AWS_ENDPOINT_URL_STS`·`_EKS`·`_EC2`) | #36 | ✅ (`AwsClusterIntegrationTest`·`ConnectAwsRoleIntegrationTest`·`AwsInstallIntegrationTest` 의 연결·등록 경우, `AwsAccessTemplateTest` — Kotlin 의 가짜 gateway 대신 진짜 SDK 호출을 가짜 STS·EKS 로 보내고 namespace 확인은 EKS 토큰으로 TLS 가짜 Kubernetes 에 묻는다) | ✅ (서버마다 가짜 STS·EKS 를 `AWS_ENDPOINT_URL_*` 로 붙여 후보·등록·한 줄 마치기·레벨 바꾸기·해제까지, 가짜 EKS 가 받은 쓰기 호출도 비교) | ❌ (실제 AWS 계정으로 안 해 봄) |
 | 보고서의 운영 지표 | Prometheus 서비스 찾기(권한 없으면 `monitoring`·등록 namespace), 서비스 프록시 쿼리 10개, 60초 예산 | #25 | ✅ (`PrometheusClusterMetricsReaderTest` 3 + 이름 모양 검사) | ✅ (가짜 Kubernetes API 로 지표 든 주간 보고서 본문, [6회차](compare.md#6회차--2026-12-12-pr-25-고객-클러스터-apiprometheus-지표)) | ❌ (실제 kube-prometheus-stack 으로 안 해 봄) |
+| 호스팅 (앱·명령·로그·기록·DB 내보내기·에이전트 로그인·키) | `GET`·`POST /hosting/apps`, `DELETE /hosting/apps/{app}`, `POST …/{app}/redeploy`·`/connect`, `GET …/{app}/deployments/{id}/log`·`/logs`·`/record`, `GET /hosting/history`, `GET /hosting/history/{app}/{generation}/deployments/{id}/log`, `GET`·`POST /hosting/db/exports`, `POST /hosting/membership`, `POST /hosting/agent/login`, `GET /hosting/agent/login/{code}`, `POST …/{code}/approve`·`/deny`, `POST /hosting/agent/token`, `GET /hosting/agent-keys`, `DELETE /hosting/agent-keys/{id}`, 탈퇴 뒤 앱 삭제 명령, 에이전트 키(`hk_`)·에이전트 토큰은 에이전트 API 에서만 받기. S3 상태 버킷·SQS 명령 큐(`HOSTING_STATE_BUCKET`·`HOSTING_COMMANDS_QUEUE_URL`·`HOSTING_GITHUBAPP`·`HOSTING_AGENTPOLLWAIT`, `AWS_ENDPOINT_URL_S3`·`_SQS`), Redis 키(`hosting:agent:*`, `hosting:command:*`)가 Kotlin 과 같다 | #39 | ✅ (`HostingIntegrationTest`·`HostingDataIntegrationTest`·`HostingHistoryIntegrationTest`·`HostingAgentLoginIntegrationTest`·`HostingAgentKeyIntegrationTest`(키 수)·`DeleteAccountHostingDisabledIntegrationTest` 의 경우, `HostingIdentityTest`·`HostingCommandTest` — Kotlin 의 가짜 저장소·큐 대신 진짜 SDK 호출을 가짜 S3·SQS 로) | ✅ (서버마다 가짜 S3·SQS, 큐에 들어온 명령까지) | ❌ (실제 버킷·큐·배포기로 안 해 봄) |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
 ## 아직 옮기지 않은 것
 
 | 도메인 | 까닭 / 다음 |
 | -- | -- |
-| 탈퇴 뒤 호스팅 앱 지우기 | Kotlin 은 커밋 뒤 회원의 호스팅 앱 삭제 명령을 보낸다. 호스팅을 옮길 때 함께 옮긴다 |
 | EKS 클러스터를 지울 때 access entry 정리, GPU 노드·서빙 (`AwsEksAccessGateway` 의 나머지) | 클러스터 삭제는 지금 경고만 남긴다. GPU·서빙을 옮길 때 함께 옮긴다 |
-| 호스팅, 서빙, 모델 목록 | 아직 |
+| 호스팅 앱 상세(`GET /hosting/apps/{app}`), AI 원인 분석, 시작 명령 재시도, 에이전트 배포(`/hosting/agent/deploys/**`) | 다음 PR (이 PR 위에 쌓는다) |
+| 서빙, 모델 목록 | 아직 |
 
 ## Kotlin 과 다르게 둔 것 (알고 있는 차이)
 
@@ -64,6 +65,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | AWS 서명 | Java SDK `AwsV4HttpSigner` | Go SDK `v4.Signer.PresignHTTP` | 둘 다 공식 SDK. 서명 헤더 `host;x-k8s-aws-id`, 60초, 빈 본문 해시가 같다 |
 | 인증 코드 만들기 | `kotlin.random.Random` | `crypto/rand` | 둘 다 000000~999999, 6자리. Go 쪽이 예측하기 더 어렵다 |
 | 템플릿 내려받기 쿼리 `gpuNodeControl` 이 불린 값이 아님 (`?gpuNodeControl=abc`) | Spring 바인딩 오류의 긴 문구 | "잘못된 요청입니다." | 화면은 true·false 만 보낸다. 빈 쿼리 값(`?accessLevel=`)도 Go 는 주지 않은 것으로 본다 |
+| 호스팅 GitHub App 변수 이름 | `HOSTING_GITHUBAPP` (Spring 이 `hosting.github-app` 에 붙이는 이름). 오류 문구는 `HOSTING_GITHUB_APP` | 둘 다 받는다 | Kotlin 오류 문구대로 넣어도 뜨게 |
 | 공백 지우기 | Kotlin `trim()` | `strings.TrimSpace` | U+001C~001F, U+0085 처리만 다르다 |
 
 검증 오류 `message` 는 1회차 비교에서 달랐던 것을 고쳤다 (Kotlin 은 Hibernate Validator 기본 문구, 예: `must not be blank`). 새로 찾은 차이는 [compare.md 의 결과](compare.md#실행-기록)에 적고, 받아들이기로 한 것만 이 표로 옮긴다.

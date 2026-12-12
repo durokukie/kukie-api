@@ -17,9 +17,24 @@ type ActivityRecorder interface {
 
 // Authenticator 는 로그인이 필요한 작업 앞에서 토큰을 확인한다 (Kotlin AuthenticationInterceptor).
 type Authenticator struct {
-	tokens   *Tokens
-	cookies  *Cookies
-	activity ActivityRecorder
+	tokens    *Tokens
+	cookies   *Cookies
+	activity  ActivityRecorder
+	agentKeys AgentKeys
+}
+
+// AgentKeys 는 호스팅 에이전트 키(hk_…)의 주인을 찾는다 (Kotlin HostingAgentKeyAuthenticator). 없거나 끊었거나 만료된 키면 ok=false.
+type AgentKeys interface {
+	UserIDOf(ctx context.Context, key string) (uuid.UUID, bool, error)
+}
+
+// agentKeyPrefix 는 Kotlin HostingAgentKeyAuthenticator.PREFIX 다.
+const agentKeyPrefix = "hk_"
+
+// WithAgentKeys 는 에이전트 키를 확인할 곳을 붙인다.
+func (a *Authenticator) WithAgentKeys(k AgentKeys) *Authenticator {
+	a.agentKeys = k
+	return a
 }
 
 // NewAuthenticator 를 만든다.
@@ -40,8 +55,18 @@ func UserFrom(ctx context.Context) (Subject, bool) {
 //
 //	huma.Register(api, huma.Operation{..., Middlewares: huma.Middlewares{authn.Required(api)}}, handler)
 func (a *Authenticator) Required(api huma.API) func(ctx huma.Context, next func(huma.Context)) {
+	return a.required(api, false)
+}
+
+// RequiredAgent 는 접근 토큰 말고 호스팅 에이전트 키(hk_…)와 에이전트 토큰(type hosting_agent)도 받는다 (Kotlin @HostingAgentToken).
+// /hosting/agent 아래 작업에만 붙인다. 에이전트 키는 대화 기록에 남을 수 있어서, 새도 앱 삭제 같은 다른 API 는 부를 수 없게 한다.
+func (a *Authenticator) RequiredAgent(api huma.API) func(ctx huma.Context, next func(huma.Context)) {
+	return a.required(api, true)
+}
+
+func (a *Authenticator) required(api huma.API, agent bool) func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		sub, err := a.authenticate(ctx)
+		sub, err := a.authenticate(ctx, agent)
 		if err != nil {
 			// WriteErr 는 huma.NewError 를 부른다. 우리 교체본(httpapi/errors.go)이 *apperr.Error 를 그대로 쓴다.
 			_ = huma.WriteErr(api, ctx, err.Status, err.Message, err)
@@ -52,7 +77,7 @@ func (a *Authenticator) Required(api huma.API) func(ctx huma.Context, next func(
 	}
 }
 
-func (a *Authenticator) authenticate(ctx huma.Context) (Subject, *apperr.Error) {
+func (a *Authenticator) authenticate(ctx huma.Context, agent bool) (Subject, *apperr.Error) {
 	token, err := a.resolveToken(ctx)
 	if err != nil {
 		return Subject{}, err
@@ -60,9 +85,28 @@ func (a *Authenticator) authenticate(ctx huma.Context) (Subject, *apperr.Error) 
 	if token == "" {
 		return Subject{}, ErrUnauthorized
 	}
+	// 에이전트 키는 에이전트 API 에서만 받는다. 다른 곳에 보내면 접근 토큰으로 읽지 않고 거절한다
+	if strings.HasPrefix(token, agentKeyPrefix) {
+		if !agent || a.agentKeys == nil {
+			return Subject{}, ErrInvalidToken
+		}
+		id, ok, kerr := a.agentKeys.UserIDOf(ctx.Context(), token)
+		if kerr != nil {
+			return Subject{}, apperr.Internal
+		}
+		if !ok {
+			return Subject{}, ErrInvalidToken
+		}
+		return Subject{UserID: id}, nil
+	}
 	sub, ok, perr := a.tokens.Parse(token, TypeAccess)
 	if perr != nil {
 		return Subject{}, asAppErr(perr)
+	}
+	if !ok && agent {
+		if s, ok2, _ := a.tokens.Parse(token, TypeHostingAgent); ok2 {
+			return Subject{UserID: s.UserID}, nil
+		}
 	}
 	if !ok {
 		return Subject{}, ErrInvalidToken
