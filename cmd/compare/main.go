@@ -27,6 +27,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/durokukie/kukie-api/internal/auth"
+	"github.com/durokukie/kukie-api/internal/cluster"
 	"github.com/durokukie/kukie-api/internal/compare"
 	"github.com/durokukie/kukie-api/internal/migrate"
 	"github.com/durokukie/kukie-api/internal/testsupport"
@@ -124,6 +125,14 @@ func run() error {
 	// 두 서버가 함께 읽는 가짜 고객 클러스터 (TLS + Prometheus). 등록은 시나리오에서 kubeconfig 로 한다
 	kube := testsupport.StartFakeKubernetes("compare-cluster-token")
 	defer kube.Close()
+	// 서버마다 가짜 OCI identity domain (OKE 토큰 교환). 주소는 시나리오가 DB 의 연결 정보에 넣는다
+	kotlinOCI, goOCI := testsupport.StartFakeOCIDomain(), testsupport.StartFakeOCIDomain()
+	defer kotlinOCI.Close()
+	defer goOCI.Close()
+	cipher, err := cluster.NewCipher(credentialKey)
+	if err != nil {
+		return err
+	}
 
 	// 3. 두 서버 띄우기
 	pg, _ := url.Parse(*pgURL)
@@ -177,21 +186,22 @@ func run() error {
 			return err
 		}
 	}
-	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM) (*compare.Target, error) {
+	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM, oci *testsupport.FakeOCIDomain) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, Tokens: tokens,
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, Cipher: cipher, Tokens: tokens,
 			Vars:    map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token},
-			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>"}}, err
+			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>"}}, err
 	}
-	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM)
+	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI)
 	if err != nil {
 		return err
 	}
-	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM)
+	golang, err := target("Go", goPort, "kukie_go", goGH, goLLM, goOCI)
 	if err != nil {
 		return err
 	}
 	results := compare.Run(ctx, kotlin, golang, compare.Scenario(), compare.Fixed())
+	logger.Info("가짜 Kubernetes 가 OKE 토큰으로 받은 요청", "count", kube.OKECalls())
 
 	// 5. 결과
 	text := compare.Report(results)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/durokukie/kukie-api/internal/cluster"
 	"github.com/durokukie/kukie-api/internal/testsupport"
 )
 
@@ -23,6 +24,9 @@ type Target struct {
 	DB     *pgxpool.Pool
 	GitHub *testsupport.FakeGitHub
 	LLM    *testsupport.FakeLLM
+	// OCI 는 이 서버만 쓰는 가짜 OCI identity domain, Cipher 는 두 서버와 같은 자격 정보 암호 키다 (DB 에 OKE 클러스터를 바로 넣을 때).
+	OCI    *testsupport.FakeOCIDomain
+	Cipher *cluster.Cipher
 	Tokens map[string]string // 회원 이름 → access token
 	Vars   map[string]string // 앞 단계 응답에서 꺼낸 값
 	// Replace 는 서버마다 다른 글자를 같은 이름으로 바꾼다 (가짜 GitHub 주소 등)

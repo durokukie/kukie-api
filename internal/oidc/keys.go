@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"slices"
 )
 
 // JWK 는 JWKS 에 내는 공개 키 하나다 (RFC 7517). EC 는 crv·x·y, RSA 는 n·e 를 쓴다.
@@ -149,15 +148,4 @@ func thumbprint(j JWK) string {
 	}
 	sum := sha256.Sum256([]byte(canonical))
 	return b64(sum[:])
-}
-
-// algs 는 공개 키들의 알고리즘 (중복 없이, 처음 나온 순서).
-func (k *Keys) algs() []string {
-	var out []string
-	for _, j := range k.public {
-		if !slices.Contains(out, j.Alg) {
-			out = append(out, j.Alg)
-		}
-	}
-	return out
 }

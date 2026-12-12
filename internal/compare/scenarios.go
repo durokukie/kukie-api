@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // 두 서버에 똑같이 넣는 회원. 이름은 응답에서 <user:admin> 처럼 보인다.
@@ -211,6 +213,12 @@ func Scenario() []Step {
 		Step{Name: "지표 주간 보고서 만들기", As: "admin", Method: "POST", Path: "/clusters/{{prom}}/weekly-reports?tz=Asia/Seoul", Save: map[string]string{"promWeekly": "id"}},
 		Step{Name: "지표 주간 보고서 기다리기", Hook: waitReady("promWeekly", "admin")},
 		Step{Name: "지표 주간 보고서 (본문)", As: "admin", Method: "GET", Path: "/reports/{{promWeekly}}"},
+		// OKE 클러스터: 서버마다 가짜 OCI identity domain 에서 UPST 를 받고, 세션 키로 서명한 OKE 토큰으로 같은 가짜 Kubernetes API 를 읽는다
+		Step{Name: "OCI 연결·OKE 클러스터 넣기", Hook: insertOKE},
+		Step{Name: "OKE 주간 보고서 만들기", As: "admin", Method: "POST", Path: "/clusters/{{oke}}/weekly-reports?tz=Asia/Seoul", Save: map[string]string{"okeWeekly": "id"}},
+		Step{Name: "OKE 주간 보고서 기다리기", Hook: waitReady("okeWeekly", "admin")},
+		Step{Name: "OKE 주간 보고서 (본문)", As: "admin", Method: "GET", Path: "/reports/{{okeWeekly}}"},
+		Step{Name: "OCI 토큰 교환 횟수", Inspect: func(t *Target) any { return t.OCI.Exchanges() }},
 	)
 
 	// GitOps
@@ -286,3 +294,33 @@ const LLMAnswer = `{"summary": "비교용 요약. 변경과 조사를 묶음.", 
 
 // llmRequests 는 앞 단계 뒤로 가짜 모델이 받은 요청들이다. 서버마다 보고서 하나에 한 번씩 물어야 한다.
 func llmRequests(t *Target) any { return t.LLM.Take() }
+
+// insertOKE 는 이 서버의 DB 에 Oracle 계정 연결과 OKE 클러스터를 바로 넣는다 (OKE 등록 흐름은 아직 옮기지 않았다).
+// 클러스터의 API 서버·CA 는 앞에서 등록한 Prometheus 클러스터의 것(가짜 Kubernetes API)을 쓴다. 팀·주소·namespace 는 하나만이라 namespace 를 바꾼다.
+func insertOKE(ctx context.Context, t *Target) error {
+	secret, err := t.Cipher.Encrypt(map[string]string{"clientSecret": "compare-oci-secret"})
+	if err != nil {
+		return err
+	}
+	credential, err := t.Cipher.Encrypt(map[string]string{"type": "oke", "tenancyId": "ocid1.tenancy.oc1..compare", "region": "ap-chuncheon-1",
+		"clusterId": "ocid1.cluster.oc1.ap-chuncheon-1.compare"})
+	if err != nil {
+		return err
+	}
+	team, prom := t.Vars["team"], t.Vars["prom"]
+	if _, err := t.DB.Exec(ctx, `insert into tbl_oci_connection (id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id,
+		service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at)
+		values (gen_random_uuid(), $1, $2, 'ocid1.tenancy.oc1..compare', 'ap-chuncheon-1', 'ap-chuncheon-1', $3, 'ocid1.compartment.oc1..compare',
+		'ocid1.user.oc1..compare', 'compare-client', $4, 'ocid1.trust.oc1..compare', now(), now(), now())`, team, AdminID, t.OCI.URL, secret); err != nil {
+		return err
+	}
+	id := uuid.Must(uuid.NewV7())
+	if _, err := t.DB.Exec(ctx, `insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+		context_name, default_namespace, fingerprint, status, created_at, updated_at)
+		select $1, team_id, registered_by, 'oke', 'OKE', api_server, ca_data, false, $2, 'oke', 'oke-web', 'oke-compare', status, now(), now()
+		from tbl_cluster where id = $3`, id, credential, prom); err != nil {
+		return err
+	}
+	t.Vars["oke"] = id.String()
+	return nil
+}

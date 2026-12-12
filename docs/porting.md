@@ -30,6 +30,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 보고서 | `/conversations/{id}/reports`, `/clusters/{id}/weekly-reports`, `/reports/**`, 매분 스케줄러 | #23 | ✅ (`ReportIntegrationTest` 13, `ReportMarkdownTest` 11, `WeeklyReportSchedulerTest` 4, `ReportTest`) | ✅ (보고서 본문까지, [4회차](compare.md#4회차--2026-12-12-pr-23-보고서)) | ❌ |
 | 보고서의 AI 정리 | 오픈소스 모델 → Claude(키 있으면) 또는 OpenAI, 프롬프트·답 스키마, 비밀 가리기 | #24 | ✅ (`ReportOutlinePromptTest`, `ClaudeReportOutlineClientTest`, `OpenAiReportOutlineClientTest`, `FallbackReportOutlineClientTest`, `HostingSecretMaskTest` + 오픈소스 모델 클라이언트·Redis 설정 시험) | ✅ (가짜 오픈소스 모델이 받은 요청과 그 답으로 만든 보고서, [5회차](compare.md#5회차--2026-12-12-pr-24-보고서-ai-정리)) | ❌ (실제 Claude·OpenAI·vLLM 으로 안 해 봄) |
 | 고객 클러스터 API (kubeconfig 클러스터) | `ClusterApi`: 주소 다시 확인, TLS 검증 끈 클러스터 거절, CA 확인, 토큰·클라이언트 인증서, 리다이렉트 안 따라감, 답 1MiB | #25 | ✅ (Kotlin 에 단독 시험이 없어 진짜 TLS 가짜 서버로 새로 씀: CA·mTLS·리다이렉트·크기·거절 경우) | ✅ (아래 보고서 지표로) | ❌ |
+| EKS·OKE 클러스터 토큰 | EKS: 팀의 Kukie OIDC 토큰으로 `AssumeRoleWithWebIdentity`(세션 캐시, 5분 여유) → `aws eks get-token` 과 같은 STS presigned 토큰. OKE: 세션 RSA 키 + OCI 용 OIDC 토큰을 identity domain 에서 UPST 로 맞바꿈(캐시) → `oci ce cluster generate-token` 과 같은 서명 토큰. `CLUSTER_OCI_SIGNINGKEY` 와 JWKS 에 OCI 키 | #26 | ✅ (가짜 STS·가짜 identity domain, OKE 서명은 받은 세션 공개 키로 확인. Kotlin 에 단독 시험 없음) | OKE ✅ (가짜 OCI 로 두 서버가 토큰을 받아 같은 가짜 API 를 읽음, [7회차](compare.md#7회차--2026-12-12-pr-26-eksoke-토큰)). EKS ❌ (Kotlin STS 주소를 바꿀 수 없음) | ❌ (실제 AWS·OCI 계정으로 안 해 봄) |
 | 보고서의 운영 지표 | Prometheus 서비스 찾기(권한 없으면 `monitoring`·등록 namespace), 서비스 프록시 쿼리 10개, 60초 예산 | #25 | ✅ (`PrometheusClusterMetricsReaderTest` 3 + 이름 모양 검사) | ✅ (가짜 Kubernetes API 로 지표 든 주간 보고서 본문, [6회차](compare.md#6회차--2026-12-12-pr-25-고객-클러스터-apiprometheus-지표)) | ❌ (실제 kube-prometheus-stack 으로 안 해 봄) |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
@@ -38,7 +39,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 도메인 | 까닭 / 다음 |
 | -- | -- |
 | 로그인 나머지 (이메일·Google·handoff, SES 메일) | 2단계에서 GitHub 만 먼저 했다. 초대 메일은 지금 로그만 남긴다 |
-| EKS·OKE 연결, setup, 그 클러스터의 토큰 발급 (서버가 EKS·OKE 클러스터를 읽는 길) | 실제 AWS·OCI 계정으로 확인할 방법을 정해야 한다. 지금 Go 는 EKS·OKE 클러스터를 읽으려 하면 "읽지 못함"이다 |
+| EKS·OKE 연결·등록·setup·GPU 노드 등 (`AwsEksAccessGateway`·`HttpOciAccessGateway` 의 나머지) | 실제 AWS·OCI 계정으로 확인할 방법을 정해야 한다. 서버가 그 클러스터를 읽을 토큰은 #26 에서 옮겼다 |
 | 호스팅, 서빙, 모델 목록 | 아직 |
 
 ## Kotlin 과 다르게 둔 것 (알고 있는 차이)
@@ -52,6 +53,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 비밀 가리기의 `basic <값>` | 앞보기(`(?=…)`)로 숫자·`+/=` 가 섞인 값만 고른다 | RE2 에 앞보기가 없어 찾은 뒤 따로 본다 | 결과는 같다 (`HostingSecretMaskTest` 그대로 통과). `\b`·`\s` 는 둘 다 ASCII 기준 |
 | Claude 를 부르는 방법 | Java SDK (`client.beta().messages()`) | Go SDK (`client.Beta.Messages.New`) | 둘 다 공식 SDK. 보내는 칸(`output_config.effort`·`format`, `fallbacks: "default"`, beta `server-side-fallback-2026-07-01`, 키는 `Authorization: Bearer`)은 같다 |
 | 쿼리 글자 인코딩 | `URLEncoder` (`*` 그대로, `~` 는 `%7E`) | `url.QueryEscape` (`*` 는 `%2A`, `~` 그대로) | 풀면 같은 쿼리다. Prometheus·API 서버가 같은 값으로 읽는다 |
+| AWS 서명 | Java SDK `AwsV4HttpSigner` | Go SDK `v4.Signer.PresignHTTP` | 둘 다 공식 SDK. 서명 헤더 `host;x-k8s-aws-id`, 60초, 빈 본문 해시가 같다 |
 | 공백 지우기 | Kotlin `trim()` | `strings.TrimSpace` | U+001C~001F, U+0085 처리만 다르다 |
 
 검증 오류 `message` 는 1회차 비교에서 달랐던 것을 고쳤다 (Kotlin 은 Hibernate Validator 기본 문구, 예: `must not be blank`). 새로 찾은 차이는 [compare.md 의 결과](compare.md#실행-기록)에 적고, 받아들이기로 한 것만 이 표로 옮긴다.
