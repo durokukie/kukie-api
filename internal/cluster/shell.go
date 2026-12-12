@@ -96,12 +96,13 @@ type ShellHandler struct {
 // NewShellHandler 를 만든다.
 func NewShellHandler(install *InstallService) *ShellHandler { return &ShellHandler{install: install} }
 
-type installCodePath struct {
+// InstallCodePath 는 {code} 경로다. 다른 입력에 끼워 넣으므로 공개 타입이다 (Huma 는 끼워 넣은 비공개 타입의 칸을 읽지 않는다).
+type InstallCodePath struct {
 	Code string `path:"code" doc:"연결 코드"`
 }
 
 type shellCompleteInput struct {
-	installCodePath
+	InstallCodePath
 	RawBody []byte `contentType:"application/octet-stream" required:"false"`
 }
 
@@ -137,7 +138,7 @@ func jsonRawBody(api huma.API, path string, body any, name string) {
 	item.Post.RequestBody.Content = map[string]*huma.MediaType{"application/json": {Schema: schema}}
 }
 
-func (h *ShellHandler) okeScript(ctx context.Context, in *installCodePath) (*ShellOutput, error) {
+func (h *ShellHandler) okeScript(ctx context.Context, in *InstallCodePath) (*ShellOutput, error) {
 	return scriptOutput(h.install.OKEScript(ctx, in.Code))
 }
 
