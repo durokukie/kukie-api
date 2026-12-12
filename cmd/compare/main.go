@@ -121,6 +121,10 @@ func run() error {
 	defer kotlinLLM.Close()
 	defer goLLM.Close()
 
+	// 두 서버가 함께 읽는 가짜 고객 클러스터 (TLS + Prometheus). 등록은 시나리오에서 kubeconfig 로 한다
+	kube := testsupport.StartFakeKubernetes("compare-cluster-token")
+	defer kube.Close()
+
 	// 3. 두 서버 띄우기
 	pg, _ := url.Parse(*pgURL)
 	password, _ := pg.User.Password()
@@ -175,8 +179,9 @@ func run() error {
 	}
 	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, Tokens: tokens, Vars: map[string]string{},
-			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>"}}, err
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, Tokens: tokens,
+			Vars:    map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token},
+			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>"}}, err
 	}
 	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM)
 	if err != nil {

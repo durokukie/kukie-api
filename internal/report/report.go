@@ -6,7 +6,7 @@
 //
 // 옮긴 것: /conversations/{id}/reports, /clusters/{id}/weekly-reports, /reports/**, 생성·Markdown·스케줄러·알림.
 // AI 정리는 outline 패키지(오픈소스 모델 → Claude 또는 OpenAI)가 한다. 키가 다 없으면 기본형이다.
-// 아직: Prometheus 운영 지표. 지금은 늘 "읽지 못함"이다.
+// 주간 보고서의 운영 지표는 PrometheusReader 가 고객 클러스터의 Prometheus 를 API 서버 프록시로 읽는다 (EKS·OKE 는 아직 "읽지 못함").
 package report
 
 import (
