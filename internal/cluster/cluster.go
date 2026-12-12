@@ -133,9 +133,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (ClusterRespon
 	return response(c), nil
 }
 
-// readable 은 그 클러스터를 볼 수 있는지 본다 (Kotlin ClusterPermission.requireReadable).
+// Readable 은 그 클러스터를 볼 수 있는지 본다 (Kotlin ClusterPermission.requireReadable).
 // 남의 팀 클러스터는 없는 것과 같게 404 다.
-func readable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID) (store.TblCluster, error) {
+func Readable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID) (store.TblCluster, error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
@@ -153,7 +153,7 @@ func readable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID
 
 // writable 은 볼 수 있고 그 팀 관리자인지 본다 (Kotlin requireWritable).
 func writable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID) (store.TblCluster, error) {
-	c, err := readable(ctx, q, clusterID, userID)
+	c, err := Readable(ctx, q, clusterID, userID)
 	if err != nil {
 		return c, err
 	}
@@ -187,7 +187,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, teamID *uuid.UUID)
 
 // Get 은 클러스터 하나다.
 func (s *Service) Get(ctx context.Context, clusterID, userID uuid.UUID) (ClusterResponse, error) {
-	c, err := readable(ctx, store.New(s.db), clusterID, userID)
+	c, err := Readable(ctx, store.New(s.db), clusterID, userID)
 	return response(c), err
 }
 
