@@ -101,7 +101,7 @@ func Scenario() []Step {
 
 	// 클러스터
 	add(
-		Step{Name: "kubeconfig 로 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"dev","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"cluster": "id"}},
+		Step{Name: "kubeconfig 로 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"dev","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"cluster": "id", "fp": "fingerprint"}},
 		Step{Name: "같은 대상 다시 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"dev2","kubeconfig":"` + kubeconfig + `"}`},
 		Step{Name: "클러스터 이름 공백", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"  ","kubeconfig":"` + kubeconfig + `"}`},
 		Step{Name: "클러스터 이름 101자", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"` + strings.Repeat("a", 101) + `","kubeconfig":"` + kubeconfig + `"}`},
@@ -109,6 +109,16 @@ func Scenario() []Step {
 		Step{Name: "팀원은 등록 못 함", As: "bob", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"x","kubeconfig":"` + kubeconfig + `"}`},
 		Step{Name: "다른 namespace 로 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"stage","namespace":"stage","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"cluster2": "id"}},
 		Step{Name: "클러스터 목록", As: "bob", Method: "GET", Path: "/clusters"},
+		Step{Name: "Kukie 나가는 주소", As: "bob", Method: "GET", Path: "/clusters/egress"},
+		Step{Name: "에이전트: 클러스터 연결 정보", As: "agent:admin", Method: "GET", Path: "/internal/clusters/{{cluster}}/connection?expectedFingerprint={{fp}}"},
+		Step{Name: "에이전트: 바뀐 클러스터", As: "agent:admin", Method: "GET", Path: "/internal/clusters/{{cluster}}/connection?expectedFingerprint=other"},
+		Step{Name: "에이전트: 남의 클러스터", As: "agent:carol", Method: "GET", Path: "/internal/clusters/{{cluster}}/connection"},
+		Step{Name: "에이전트: 연결 상태 적기", As: "agent", Method: "PATCH", Path: "/internal/clusters/{{cluster}}/status", Body: `{"status":"connected","checkedAt":"2026-10-14T09:00:00","fingerprint":"{{fp}}"}`},
+		Step{Name: "에이전트: 연결 상태 옛 지문", As: "agent", Method: "PATCH", Path: "/internal/clusters/{{cluster}}/status", Body: `{"status":"connected","checkedAt":"2026-10-14T09:00:00","fingerprint":"old"}`},
+		Step{Name: "에이전트: 연결 상태 지문 없음", As: "agent", Method: "PATCH", Path: "/internal/clusters/{{cluster}}/status", Body: `{"status":"connected","checkedAt":"2026-10-14T09:00:00"}`},
+		Step{Name: "에이전트: GPU 여부 적기", As: "agent", Method: "PATCH", Path: "/internal/clusters/{{cluster}}/gpu", Body: `{"hasGpu":false,"fingerprint":"{{fp}}"}`},
+		Step{Name: "에이전트: GPU 여부 비어 있음", As: "agent", Method: "PATCH", Path: "/internal/clusters/{{cluster}}/gpu", Body: `{"hasGpu":null,"fingerprint":"{{fp}}"}`},
+		Step{Name: "GPU 여부가 실린 클러스터", As: "bob", Method: "GET", Path: "/clusters/{{cluster}}"},
 		Step{Name: "클러스터 하나", As: "bob", Method: "GET", Path: "/clusters/{{cluster}}"},
 		Step{Name: "남의 클러스터 404", As: "carol", Method: "GET", Path: "/clusters/{{cluster}}"},
 		Step{Name: "대화 수 (관리자)", As: "admin", Method: "GET", Path: "/clusters/{{cluster}}/conversations/count"},
@@ -266,6 +276,16 @@ func Scenario() []Step {
 		Step{Name: "팀 지우기", As: "admin", Method: "DELETE", Path: "/teams/{{team}}"},
 		Step{Name: "지운 팀", As: "admin", Method: "GET", Path: "/teams/{{team}}/members"},
 	)
+	// Kukie LLM 설정 (Redis llm:model). 보고서가 이 값을 읽으므로 마지막에 두고 되돌려 끝낸다
+	add(
+		Step{Name: "LLM 설정 보기", As: "agent", Method: "GET", Path: "/internal/llm-model"},
+		Step{Name: "LLM 설정 http 거절", As: "agent", Method: "PUT", Path: "/internal/llm-model", Body: `{"provider":"OSS","baseUrl":"http://pod/v1","model":"qwen"}`},
+		Step{Name: "LLM 설정 모르는 provider", As: "agent", Method: "PUT", Path: "/internal/llm-model", Body: `{"provider":"GEMINI"}`},
+		Step{Name: "LLM 설정 바꾸기 (OSS)", As: "agent", Method: "PUT", Path: "/internal/llm-model", Body: `{"provider":"OSS","baseUrl":" https://pod-8000.proxy.runpod.net/v1 ","model":"qwen"}`},
+		Step{Name: "LLM 설정 바꾸기 (OPENAI)", As: "agent", Method: "PUT", Path: "/internal/llm-model", Body: `{"provider":"OPENAI"}`},
+		Step{Name: "LLM 설정 되돌리기", As: "agent", Method: "DELETE", Path: "/internal/llm-model"},
+		Step{Name: "LLM 설정 토큰 없음", Method: "GET", Path: "/internal/llm-model"},
+	)
 	return s
 }
 
@@ -350,7 +370,7 @@ func RealPrometheus() []Step {
 		{Name: "진짜 지표 주간 보고서 기다리기", Hook: waitReady("realWeekly", "admin")},
 		{Name: "진짜 지표 주간 보고서 (본문, 숫자 빼고)", As: "admin", Method: "GET", Path: "/reports/{{realWeekly}}", Digits: true},
 		{Name: "진짜 Prometheus 지표가 실렸나", Inspect: realMetricsShape, Want: map[string]any{
-			"표": true, "노드": true, "CPU": true, "메모리": true, "읽지 못함": false, "Prometheus 없음": false,
+			"표": true, "노드": true, "읽지 못함": false, "Prometheus 없음": false,
 		}},
 	}
 }
@@ -364,8 +384,8 @@ func realMetricsShape(t *Target) any {
 	body, _ := res.Body.(map[string]any)
 	content, _ := body["content"].(string)
 	return map[string]any{
+		// CPU·메모리 줄은 클러스터가 뜬 지 5분 단위 계산에 모자라면 빠진다(그때는 두 서버 모두 빠지고, 본문 비교가 본다)
 		"표": strings.Contains(content, "| 항목 | 기간 중 값 |"), "노드": strings.Contains(content, "| 노드 | "),
-		"CPU": strings.Contains(content, "| CPU 사용률 | "), "메모리": strings.Contains(content, "| 메모리 사용률 | "),
 		"읽지 못함": strings.Contains(content, "Prometheus 를 읽지 못함"), "Prometheus 없음": strings.Contains(content, "Prometheus 를 찾지 못해"),
 	}
 }
