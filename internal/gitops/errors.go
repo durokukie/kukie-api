@@ -1,7 +1,7 @@
 // Package gitops 는 Kukie GitHub App 과 클러스터의 매니페스트 레포 연결이다 (Kotlin gitops).
 //
-// 옮긴 것: GitHub App 설치(링크·Setup URL 콜백·상태·다시 읽기), GitHub API 를 부르는 클라이언트(App JWT·설치 토큰).
-// 아직: 매니페스트 레포 연결(/clusters/{id}/manifest-repos)과 에이전트용 레포 토큰.
+// 옮긴 것: GitHub App 설치(링크·Setup URL 콜백·상태·다시 읽기), GitHub API 를 부르는 클라이언트(App JWT·설치 토큰),
+// 매니페스트 레포 연결(/clusters/{id}/manifest-repos)과 에이전트용 레포 목록·토큰.
 package gitops
 
 import (

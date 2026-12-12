@@ -27,3 +27,27 @@ on conflict (team_id) do update set requested_by = excluded.requested_by, reques
 
 -- name: DeleteGitHubInstallRequest :exec
 delete from tbl_github_install_request where team_id = $1;
+
+-- name: ListManifestReposByCluster :many
+select * from tbl_manifest_repo where cluster_id = $1 order by created_at;
+
+-- name: GetManifestRepoByName :one
+select * from tbl_manifest_repo where cluster_id = $1 and full_name = $2;
+
+-- name: GetManifestRepoByRepositoryID :one
+select * from tbl_manifest_repo where cluster_id = $1 and repository_id = $2;
+
+-- name: GetManifestRepo :one
+select * from tbl_manifest_repo where id = $1 and cluster_id = $2;
+
+-- name: CreateManifestRepo :one
+insert into tbl_manifest_repo (id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by,
+                               created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+returning *;
+
+-- name: DeleteManifestRepo :exec
+delete from tbl_manifest_repo where id = $1;
+
+-- name: ExistsManifestRepoForRepository :one
+select exists(select 1 from tbl_manifest_repo where installation_id = $1 and repository_id = $2);

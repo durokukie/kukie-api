@@ -99,7 +99,7 @@ Spring Actuator 와 같은 주소·모양이다. 쿠버네티스 probe(kukie-man
 3. **팀 · 멤버 · 초대 · 초대함** — 끝. `/teams` 15개, `/inbox` 2개. 초대 메일 발송은 아직 (로그만)
 4. **클러스터 목록** — 끝.
 5. **클러스터 연결** — kubeconfig 등록·바꾸기, Kukie OIDC 발급자(discovery·JWKS·토큰) 끝. 다음은 EKS(STS·access entry)·OKE·setup
-6. **나머지 도메인** ← 지금. 대화 `/conversations` 만들기·목록·상세·이름 바꾸기·삭제, 작업 기록(JSON·Markdown), 에이전트 내부 API(`/internal/conversations`, `/internal/runs`, `X-Kukie-Internal-Token`) 끝. Action Plan(`/action-plans`, `/internal/plans`), GitHub App 설치(`/teams/{teamId}/github-app`, `/github-app/setup`) 끝. 다음은 매니페스트 레포 연결, 보고서, GitOps, 호스팅, 서빙 …
+6. **나머지 도메인** ← 지금. 대화 `/conversations` 만들기·목록·상세·이름 바꾸기·삭제, 작업 기록(JSON·Markdown), 에이전트 내부 API(`/internal/conversations`, `/internal/runs`, `X-Kukie-Internal-Token`) 끝. Action Plan(`/action-plans`, `/internal/plans`), GitOps(GitHub App 설치, `/clusters/{clusterId}/manifest-repos`, 에이전트 레포 토큰) 끝. 다음은 보고서, GitOps, 호스팅, 서빙 …
 7. dev 에서 Kotlin 서버와 나란히 띄워 비교
 8. 갈아 끼우기
 

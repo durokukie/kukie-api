@@ -151,8 +151,8 @@ func Readable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID
 	return c, nil
 }
 
-// writable 은 볼 수 있고 그 팀 관리자인지 본다 (Kotlin requireWritable).
-func writable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID) (store.TblCluster, error) {
+// Writable 은 볼 수 있고 그 팀 관리자인지 본다 (Kotlin requireWritable).
+func Writable(ctx context.Context, q *store.Queries, clusterID, userID uuid.UUID) (store.TblCluster, error) {
 	c, err := Readable(ctx, q, clusterID, userID)
 	if err != nil {
 		return c, err
@@ -194,7 +194,7 @@ func (s *Service) Get(ctx context.Context, clusterID, userID uuid.UUID) (Cluster
 // ConversationCount 는 이 클러스터를 쓰는 대화 수다 (삭제 확인 창이 쓴다). 관리자만.
 func (s *Service) ConversationCount(ctx context.Context, clusterID, userID uuid.UUID) (int64, error) {
 	q := store.New(s.db)
-	c, err := writable(ctx, q, clusterID, userID)
+	c, err := Writable(ctx, q, clusterID, userID)
 	if err != nil {
 		return 0, err
 	}
@@ -207,7 +207,7 @@ func (s *Service) Update(ctx context.Context, clusterID, userID uuid.UUID, name,
 	kubeconfig := kubeconfigText != nil
 	// 권한·종류 검사를 먼저 하고, kubeconfig 검사(DNS)는 트랜잭션 밖에서 한다.
 	// 그사이 바뀐 값을 덮지 않게 트랜잭션에서 다시 읽어 고친다 (Kotlin 과 같다).
-	current, err := writable(ctx, store.New(s.db), clusterID, userID)
+	current, err := Writable(ctx, store.New(s.db), clusterID, userID)
 	if err != nil {
 		return ClusterResponse{}, err
 	}
@@ -232,7 +232,7 @@ func (s *Service) Update(ctx context.Context, clusterID, userID uuid.UUID, name,
 	var out ClusterResponse
 	err = pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		c, err := writable(ctx, q, clusterID, userID)
+		c, err := Writable(ctx, q, clusterID, userID)
 		if err != nil {
 			return err
 		}
@@ -306,7 +306,7 @@ func uniqueToDomain(err error) error {
 // 요청 시작·갱신과 같은 순서(클러스터 → 방 → run → 계획)로 잠가 그사이 새 요청이 끼지 못하게 한다.
 func (s *Service) Delete(ctx context.Context, clusterID, userID uuid.UUID, deleteConversations bool) error {
 	q := store.New(s.db)
-	c, err := writable(ctx, q, clusterID, userID)
+	c, err := Writable(ctx, q, clusterID, userID)
 	if err != nil {
 		return err
 	}

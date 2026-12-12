@@ -62,6 +62,50 @@ func (q *Queries) CreateGitHubInstallation(ctx context.Context, arg CreateGitHub
 	return i, err
 }
 
+const createManifestRepo = `-- name: CreateManifestRepo :one
+insert into tbl_manifest_repo (id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by,
+                               created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+returning id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by, created_at, updated_at
+`
+
+type CreateManifestRepoParams struct {
+	ID             uuid.UUID
+	TeamID         uuid.UUID
+	ClusterID      uuid.UUID
+	InstallationID int64
+	RepositoryID   int64
+	FullName       string
+	ConnectedBy    uuid.UUID
+	CreatedAt      time.Time
+}
+
+func (q *Queries) CreateManifestRepo(ctx context.Context, arg CreateManifestRepoParams) (TblManifestRepo, error) {
+	row := q.db.QueryRow(ctx, createManifestRepo,
+		arg.ID,
+		arg.TeamID,
+		arg.ClusterID,
+		arg.InstallationID,
+		arg.RepositoryID,
+		arg.FullName,
+		arg.ConnectedBy,
+		arg.CreatedAt,
+	)
+	var i TblManifestRepo
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ClusterID,
+		&i.InstallationID,
+		&i.RepositoryID,
+		&i.FullName,
+		&i.ConnectedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteGitHubInstallRequest = `-- name: DeleteGitHubInstallRequest :exec
 delete from tbl_github_install_request where team_id = $1
 `
@@ -69,6 +113,31 @@ delete from tbl_github_install_request where team_id = $1
 func (q *Queries) DeleteGitHubInstallRequest(ctx context.Context, teamID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteGitHubInstallRequest, teamID)
 	return err
+}
+
+const deleteManifestRepo = `-- name: DeleteManifestRepo :exec
+delete from tbl_manifest_repo where id = $1
+`
+
+func (q *Queries) DeleteManifestRepo(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteManifestRepo, id)
+	return err
+}
+
+const existsManifestRepoForRepository = `-- name: ExistsManifestRepoForRepository :one
+select exists(select 1 from tbl_manifest_repo where installation_id = $1 and repository_id = $2)
+`
+
+type ExistsManifestRepoForRepositoryParams struct {
+	InstallationID int64
+	RepositoryID   int64
+}
+
+func (q *Queries) ExistsManifestRepoForRepository(ctx context.Context, arg ExistsManifestRepoForRepositoryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsManifestRepoForRepository, arg.InstallationID, arg.RepositoryID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const getGitHubInstallRequest = `-- name: GetGitHubInstallRequest :one
@@ -107,6 +176,84 @@ func (q *Queries) GetGitHubInstallation(ctx context.Context, installationID int6
 	return i, err
 }
 
+const getManifestRepo = `-- name: GetManifestRepo :one
+select id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by, created_at, updated_at from tbl_manifest_repo where id = $1 and cluster_id = $2
+`
+
+type GetManifestRepoParams struct {
+	ID        uuid.UUID
+	ClusterID uuid.UUID
+}
+
+func (q *Queries) GetManifestRepo(ctx context.Context, arg GetManifestRepoParams) (TblManifestRepo, error) {
+	row := q.db.QueryRow(ctx, getManifestRepo, arg.ID, arg.ClusterID)
+	var i TblManifestRepo
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ClusterID,
+		&i.InstallationID,
+		&i.RepositoryID,
+		&i.FullName,
+		&i.ConnectedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getManifestRepoByName = `-- name: GetManifestRepoByName :one
+select id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by, created_at, updated_at from tbl_manifest_repo where cluster_id = $1 and full_name = $2
+`
+
+type GetManifestRepoByNameParams struct {
+	ClusterID uuid.UUID
+	FullName  string
+}
+
+func (q *Queries) GetManifestRepoByName(ctx context.Context, arg GetManifestRepoByNameParams) (TblManifestRepo, error) {
+	row := q.db.QueryRow(ctx, getManifestRepoByName, arg.ClusterID, arg.FullName)
+	var i TblManifestRepo
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ClusterID,
+		&i.InstallationID,
+		&i.RepositoryID,
+		&i.FullName,
+		&i.ConnectedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getManifestRepoByRepositoryID = `-- name: GetManifestRepoByRepositoryID :one
+select id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by, created_at, updated_at from tbl_manifest_repo where cluster_id = $1 and repository_id = $2
+`
+
+type GetManifestRepoByRepositoryIDParams struct {
+	ClusterID    uuid.UUID
+	RepositoryID int64
+}
+
+func (q *Queries) GetManifestRepoByRepositoryID(ctx context.Context, arg GetManifestRepoByRepositoryIDParams) (TblManifestRepo, error) {
+	row := q.db.QueryRow(ctx, getManifestRepoByRepositoryID, arg.ClusterID, arg.RepositoryID)
+	var i TblManifestRepo
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ClusterID,
+		&i.InstallationID,
+		&i.RepositoryID,
+		&i.FullName,
+		&i.ConnectedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listGitHubInstallationsByTeam = `-- name: ListGitHubInstallationsByTeam :many
 select id, team_id, installation_id, account_login, account_type, repository_selection, repositories, suspended, installed_by, created_at, updated_at from tbl_github_installation where team_id = $1 order by created_at
 `
@@ -130,6 +277,40 @@ func (q *Queries) ListGitHubInstallationsByTeam(ctx context.Context, teamID uuid
 			&i.Repositories,
 			&i.Suspended,
 			&i.InstalledBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManifestReposByCluster = `-- name: ListManifestReposByCluster :many
+select id, team_id, cluster_id, installation_id, repository_id, full_name, connected_by, created_at, updated_at from tbl_manifest_repo where cluster_id = $1 order by created_at
+`
+
+func (q *Queries) ListManifestReposByCluster(ctx context.Context, clusterID uuid.UUID) ([]TblManifestRepo, error) {
+	rows, err := q.db.Query(ctx, listManifestReposByCluster, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblManifestRepo{}
+	for rows.Next() {
+		var i TblManifestRepo
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.ClusterID,
+			&i.InstallationID,
+			&i.RepositoryID,
+			&i.FullName,
+			&i.ConnectedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
