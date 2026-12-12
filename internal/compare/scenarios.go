@@ -355,7 +355,7 @@ func Scenario() []Step {
 	// ExternalId 와 연결 코드는 서버마다 다른 난수라 Save 한 이름으로 바꿔 비교한다
 	conn := func(path string) string { return "/clusters/aws/connections/{{awsConn}}" + path }
 	role := func(body string) string {
-		return `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-{{awsExt}}",` + body + `}`
+		return `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-{{awsExt}}","gpuNodeControl":false,` + body + `}`
 	}
 	eksBody := func(fields string) string { return `{"connectionId":"{{awsConn}}",` + fields + `}` }
 	const eksOK = `"accountId":"123456789012","region":"ap-northeast-2","clusterName":"prod"`
@@ -385,7 +385,7 @@ func Scenario() []Step {
 		Step{Name: "AWS 한 줄: GPU 패턴 틀림", As: "admin", Method: "POST", Path: conn("/install-code"), Body: `{"accessLevel":"full","gpuClusterPattern":"a/b"}`},
 		Step{Name: "AWS 한 줄: 없는 연결", As: "admin", Method: "POST", Path: "/clusters/aws/connections/01900000-0000-7000-8000-000000000999/install-code", Body: `{"accessLevel":"full"}`},
 		Step{Name: "AWS 한 줄 명령 만들기", As: "admin", Method: "POST", Path: conn("/install-code"),
-			Body: `{"accessLevel":"limited","allowedNamespaces":" ","gpuNodeControl":false,"gpuClusterPattern":""}`, Save: map[string]string{"awsCode": "code"}},
+			Body: `{"accessLevel":"limited","gpuNodeControl":false,"gpuClusterPattern":""}`, Save: map[string]string{"awsCode": "code"}},
 		Step{Name: "AWS 템플릿 (공개)", Method: "GET", Path: "/aws/install/{{awsCode}}/template"},
 		Step{Name: "AWS 템플릿 (공개): 모양 틀린 코드", Method: "GET", Path: "/aws/install/short/template"},
 		Step{Name: "AWS 템플릿 (공개): 없는 코드", Method: "GET", Path: "/aws/install/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/template"},
@@ -395,12 +395,13 @@ func Scenario() []Step {
 		Step{Name: "AWS 마치기: 12자리 아님", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":"12345678901a"}`},
 		Step{Name: "AWS 마치기: 없는 코드", Method: "POST", Path: "/aws/install/short/complete", Body: `{"accountId":"123456789012"}`},
 		Step{Name: "AWS 역할: 팀원", As: "bob", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"full"`)},
-		Step{Name: "AWS 역할: 빈 ARN", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":" ","accessLevel":"full"}`},
-		Step{Name: "AWS 역할: 201자 ARN", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"` + strings.Repeat("a", 201) + `","accessLevel":"full"}`},
+		Step{Name: "AWS 역할: 빈 ARN", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":" ","accessLevel":"full","gpuNodeControl":false}`},
+		Step{Name: "AWS 역할: 201자 ARN", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"` + strings.Repeat("a", 201) + `","accessLevel":"full","gpuNodeControl":false}`},
+		Step{Name: "AWS 역할: gpuNodeControl 없음", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"x","accessLevel":"full"}`},
 		Step{Name: "AWS 역할: 권한 레벨 틀림", As: "admin", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"admin"`)},
 		Step{Name: "AWS 역할: GPU 패턴 틀림", As: "admin", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"full","gpuClusterPattern":"a/b"`)},
 		Step{Name: "AWS 역할: 다른 연결의 역할", As: "admin", Method: "POST", Path: conn("/role"),
-			Body: `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-kukie-0000000000000000","accessLevel":"full"}`},
+			Body: `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-kukie-0000000000000000","accessLevel":"full","gpuNodeControl":false}`},
 		Step{Name: "EKS 후보: 12자리 아님", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"12345"}`},
 		Step{Name: "EKS 후보: 없는 연결", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"01900000-0000-7000-8000-000000000999","accountId":"123456789012"}`},
 		Step{Name: "EKS 후보: 팀원", As: "bob", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"123456789012"}`},
@@ -414,21 +415,24 @@ func Scenario() []Step {
 		Step{Name: "EKS 등록: 팀원", As: "bob", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"web","name":"x"`)},
 		// 여기부터 가짜 STS·EKS 를 부른다
 		Step{Name: "EKS 후보", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"123456789012"}`},
-		Step{Name: "EKS 등록", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":" web ","name":" 운영 EKS "`), Save: map[string]string{"eks": "id"}},
-		Step{Name: "EKS 등록: 같은 주소와 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"web","name":"다른 이름"`)},
-		Step{Name: "EKS 등록: 같은 EKS 의 다른 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"api","name":"API"`)},
-		Step{Name: "EKS 쓰기 호출 (가짜 AWS)", Inspect: awsCalls},
+		Step{Name: "EKS 등록", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":" kukie-demo ","name":" 운영 EKS "`), Save: map[string]string{"eks": "id"}},
+		Step{Name: "EKS 등록: 같은 주소와 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"kukie-demo","name":"다른 이름"`)},
+		Step{Name: "EKS 등록: 같은 EKS 의 다른 namespace", As: "admin", Method: "POST", Path: "/clusters/aws", Body: eksBody(eksOK + `,"namespace":"kukie-two","name":"API"`)},
+		Step{Name: "EKS 쓰기 호출 (가짜 AWS)", Inspect: awsCalls, Want: []string{"CreateAccessEntry prod",
+			"AssociateAccessPolicy prod AmazonEKSEditPolicy [kukie-demo]", "AssociateAccessPolicy prod AmazonEKSEditPolicy [kukie-demo kukie-two]"}},
 		Step{Name: "AWS 마치기", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":"123456789012"}`},
 		Step{Name: "AWS 마치기: 쓴 코드", Method: "POST", Path: "/aws/install/{{awsCode}}/complete", Body: `{"accountId":"123456789012"}`},
-		Step{Name: "AWS 마치기 뒤 EKS 쓰기 호출", Inspect: awsCalls},
+		Step{Name: "AWS 마치기 뒤 EKS 쓰기 호출", Inspect: awsCalls, Want: []string{"DeleteAccessEntry prod", "CreateAccessEntry prod",
+			"AssociateAccessPolicy prod AmazonEKSEditPolicy [kukie-demo]", "AssociateAccessPolicy prod AmazonEKSEditPolicy [kukie-demo kukie-two]"}},
 		Step{Name: "AWS 연결 목록: 연결됨", As: "admin", Method: "GET", Path: "/clusters/aws/connections?teamId={{team}}"},
-		Step{Name: "AWS 역할: 다른 계정", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"arn:aws:iam::210987654321:role/KukieAccess-{{awsExt}}","accessLevel":"full"}`},
-		Step{Name: "AWS 역할: full 로 바꾸기", As: "admin", Method: "POST", Path: conn("/role"), Body: role(`"accessLevel":"full","gpuNodeControl":true,"gpuClusterPattern":"prod"`)},
-		Step{Name: "full 로 바꾼 뒤 EKS 쓰기 호출", Inspect: awsCalls},
+		Step{Name: "AWS 역할: 다른 계정", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"arn:aws:iam::210987654321:role/KukieAccess-{{awsExt}}","accessLevel":"full","gpuNodeControl":false}`},
+		Step{Name: "AWS 역할: full 로 바꾸기", As: "admin", Method: "POST", Path: conn("/role"), Body: `{"roleArn":"arn:aws:iam::123456789012:role/KukieAccess-{{awsExt}}","accessLevel":"full","gpuNodeControl":true,"gpuClusterPattern":"prod"}`},
+		Step{Name: "full 로 바꾼 뒤 EKS 쓰기 호출", Inspect: awsCalls,
+			Want: []string{"AssociateAccessPolicy prod AmazonEKSClusterAdminPolicy", "DisassociateAccessPolicy prod AmazonEKSEditPolicy"}},
 		Step{Name: "EKS 클러스터 목록", As: "admin", Method: "GET", Path: "/clusters?teamId={{team}}"},
 		Step{Name: "EKS 후보: 다른 계정", As: "admin", Method: "POST", Path: "/clusters/aws/candidates", Body: `{"connectionId":"{{awsConn}}","accountId":"210987654321"}`},
 		Step{Name: "AWS 연결 해제", As: "admin", Method: "DELETE", Path: conn("")},
-		Step{Name: "해제 뒤 EKS 쓰기 호출", Inspect: awsCalls},
+		Step{Name: "해제 뒤 EKS 쓰기 호출", Inspect: awsCalls, Want: []string{"DeleteAccessEntry prod"}},
 		Step{Name: "AWS 연결 목록: 해제됨", As: "admin", Method: "GET", Path: "/clusters/aws/connections?teamId={{team}}"},
 		Step{Name: "AWS 연결: 해제한 뒤 새 연결", As: "admin", Method: "POST", Path: "/clusters/aws/connections", Body: `{"teamId":"{{team}}"}`, Save: map[string]string{"awsExt2": "externalId"}},
 		Step{Name: "맡으려 한 역할 수 (가짜 STS)", Inspect: func(t *Target) any { return len(t.AWS.TakeAssumed()) > 0 }},

@@ -97,11 +97,12 @@ type awsTemplateInput struct {
 type connectRoleInput struct {
 	ConnectionPath
 	Body struct {
-		_                 struct{} `json:"-" additionalProperties:"true"`
-		RoleARN           string   `json:"roleArn" doc:"스택 출력 RoleArn (200자 이하)"`
-		AccessLevel       string   `json:"accessLevel" enum:"full,limited" doc:"스택 출력 AccessLevel"`
-		GPUNodeControl    *bool    `json:"gpuNodeControl,omitempty" doc:"스택 출력 GpuNodeControl (기본 false)"`
-		GPUClusterPattern *string  `json:"gpuClusterPattern,omitempty" doc:"스택 출력 GpuClusterPattern (적었을 때만)"`
+		_           struct{} `json:"-" additionalProperties:"true"`
+		RoleARN     string   `json:"roleArn" doc:"스택 출력 RoleArn (200자 이하)"`
+		AccessLevel string   `json:"accessLevel" enum:"full,limited" doc:"스택 출력 AccessLevel"`
+		// Kotlin 은 기본값(false)이 있어도 이 칸이 없으면 본문을 읽지 못한다(400 BAD_REQUEST)
+		GPUNodeControl    bool    `json:"gpuNodeControl" doc:"스택 출력 GpuNodeControl"`
+		GPUClusterPattern *string `json:"gpuClusterPattern,omitempty" doc:"스택 출력 GpuClusterPattern (적었을 때만)"`
 	}
 }
 
@@ -271,7 +272,7 @@ func (h *AWSHandler) connectRole(ctx context.Context, in *connectRoleInput) (*aw
 		return nil, err
 	}
 	res, err := h.svc.ConnectRole(ctx, ConnectRoleInput{UserID: userID, ConnectionID: id, RoleARN: b.RoleARN, AccessLevel: b.AccessLevel,
-		GPUNodeControl: b.GPUNodeControl != nil && *b.GPUNodeControl, GPUClusterPattern: b.GPUClusterPattern})
+		GPUNodeControl: b.GPUNodeControl, GPUClusterPattern: b.GPUClusterPattern})
 	return &awsConnectionOutput{Body: res}, err
 }
 

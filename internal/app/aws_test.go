@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -59,7 +60,8 @@ func newAWSEnv(t *testing.T, env map[string]string) *awsEnv {
 // member 는 팀에 회원을 하나 넣는다.
 func (e *awsEnv) member(name, email, role string) (uuid.UUID, []string) {
 	e.t.Helper()
-	id, h := e.user(e.t, name, email)
+	// 같은 이메일을 두 번 넣지 않게 이메일 앞에 난수를 붙인다
+	id, h := e.user(e.t, name, uuid.NewString()[:8]+"-"+email)
 	_, err := e.pool.Exec(e.t.Context(), `insert into tbl_team_membership (id, team_id, user_id, role, created_at, updated_at) values ($1, $2, $3, $4, now(), now())`,
 		uuid.New(), e.teamID, id, role)
 	require.NoError(e.t, err)
@@ -117,7 +119,7 @@ func (e *awsEnv) saveEKS(name, account, externalID, clusterName, namespace, leve
 		(id, team_id, registered_by, name, provider, api_server, insecure, credential, context_name, default_namespace,
 		 fingerprint, status, access_level, created_at, updated_at)
 		values ($1, $2, $3, $4, 'EKS', $5, false, $6, $7, $8, 'fp', 'connected', $9, now(), now())`,
-		id, e.teamID, e.adminID, name, "https://"+clusterName+".eks.example.com/"+namespace, cred, clusterName, namespace, level)
+		id, e.teamID, e.adminID, name, "https://"+clusterName+".eks.example.com/"+id.String(), cred, clusterName, namespace, level)
 	require.NoError(e.t, err)
 	return id
 }
@@ -134,6 +136,7 @@ func TestAWSConnections(t *testing.T) {
 	_, bob := e.member("Bob", "bob@example.com", "MEMBER")
 
 	t.Run("관리자가 AWS 연결을 시작하면 ExternalId 와 템플릿 받는 경로를 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		status, out := e.json("POST", "/clusters/aws/connections", `{"teamId":"`+e.teamID+`"}`, e.admin)
 		require.Equal(t, 200, status, out)
 		ext := out["externalId"].(string)
@@ -156,6 +159,7 @@ func TestAWSConnections(t *testing.T) {
 	})
 
 	t.Run("구성원은 AWS 연결을 시작하거나 목록을 볼 수 없다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		st, code := e.errCode("POST", "/clusters/aws/connections", `{"teamId":"`+e.teamID+`"}`, bob)
 		assert.Equal(t, 403, st)
 		assert.Equal(t, "NOT_TEAM_ADMIN", code)
@@ -165,6 +169,7 @@ func TestAWSConnections(t *testing.T) {
 	})
 
 	t.Run("연결된 계정이 있거나 해제한 연결이 있으면 다른 AWS 계정을 연결할 새 ExternalId 를 주고, 목록은 만든 순서다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		firstID, first := e.start()
 		e.connect(firstID, awsAccount, "limited")
 		secondID, second := e.start()
@@ -192,6 +197,7 @@ func TestAWSConnections(t *testing.T) {
 	})
 
 	t.Run("연결을 시작하지 않은 팀의 AWS 연결 목록은 비어 있다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		otherTeam := decode[teamBody](t, e.do("POST", "/teams", `{"name":"Other"}`, e.admin...)).ID
 		rec := e.do("GET", "/clusters/aws/connections?teamId="+otherTeam, "", e.admin...)
 		assert.Equal(t, 200, rec.Code)
@@ -203,6 +209,7 @@ func TestAWSDisconnect(t *testing.T) {
 	e := newAWSEnv(t, nil)
 
 	t.Run("관리자가 연결을 해제하면 EKS 마다 access entry 를 한 번씩 지우고 스택 콘솔 주소를 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, awsAccount, "limited")
 		other, otherExt := e.newConnection()
@@ -234,6 +241,7 @@ func TestAWSDisconnect(t *testing.T) {
 	})
 
 	t.Run("스택 ARN 이 있으면 그 스택의 정보 화면을 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, "111111111111", "full")
 		stack := "arn:aws:cloudformation:us-west-2:111111111111:stack/kukie-access-" + ext + "/1b2c3d4e-5f60-11ef-8a1b-0a1b2c3d4e5f"
@@ -245,6 +253,7 @@ func TestAWSDisconnect(t *testing.T) {
 	})
 
 	t.Run("access entry 를 정리하지 못해도 연결은 해제한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, "222222222222", "limited")
 		e.saveEKS("d", "222222222222", ext, eksName, "web", "limited")
@@ -256,6 +265,7 @@ func TestAWSDisconnect(t *testing.T) {
 	})
 
 	t.Run("구성원은 연결을 해제할 수 없고 없는 연결은 404", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		_, bob := e.member("Bob", "bob@example.com", "MEMBER")
 		st, code := e.errCode("DELETE", "/clusters/aws/connections/"+id, "", bob)
@@ -294,18 +304,21 @@ func TestAWSStackDeleted(t *testing.T) {
 	role := roleOf(awsAccount, ext)
 
 	t.Run("해제한 스택의 역할이 남아 있으면 아직 지우지 않았다고 알리고 지울 스택을 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		got := list()
 		assert.Equal(t, false, got["stackDeleted"])
 		assert.Contains(t, got["stackConsoleUrl"], "filteringText=kukie-access-"+ext)
 	})
 
 	t.Run("해제한 스택의 역할을 확인하지 못하면 모른다고 알린다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		e.aws.Do(func(f *testsupport.FakeAWS) { f.BrokenRoles[role] = true })
 		assert.Nil(t, list()["stackDeleted"])
 		e.aws.Do(func(f *testsupport.FakeAWS) { delete(f.BrokenRoles, role) })
 	})
 
 	t.Run("해제한 스택의 역할이 사라지면 지웠다고 적고 다시 묻지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		e.aws.Do(func(f *testsupport.FakeAWS) { f.DeniedRoles[role] = true })
 		e.aws.TakeAssumed()
 		assert.Equal(t, true, list()["stackDeleted"])
@@ -322,10 +335,14 @@ func TestAWSConnectRole(t *testing.T) {
 		return e.json("POST", "/clusters/aws/connections/"+id+"/role", body, h)
 	}
 	roleBody := func(role, level string, extra string) string {
+		if !strings.Contains(extra, "gpuNodeControl") {
+			extra = `,"gpuNodeControl":false` + extra
+		}
 		return `{"roleArn":"` + role + `","accessLevel":"` + level + `"` + extra + `}`
 	}
 
 	t.Run("역할 ARN 을 붙여 넣으면 역할을 맡아 본 뒤 계정과 고른 값을 저장한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		st, out := paste(id, roleBody(" "+roleOf(awsAccount, ext)+" ", "full", `,"gpuNodeControl":true,"gpuClusterPattern":"gpu-*"`), e.admin)
 		require.Equal(t, 200, st, out)
@@ -341,6 +358,7 @@ func TestAWSConnectRole(t *testing.T) {
 	})
 
 	t.Run("역할 이름이 이 연결의 ExternalId 와 다르거나 경로가 붙으면 맡아 보지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		for _, role := range []string{roleOf(awsAccount, "kukie-0000000000000000"), "arn:aws:iam::" + awsAccount + ":role/path/KukieAccess-" + ext, "nope"} {
 			st, out := paste(id, roleBody(role, "limited", ""), e.admin)
@@ -351,6 +369,7 @@ func TestAWSConnectRole(t *testing.T) {
 	})
 
 	t.Run("역할을 아직 맡을 수 없으면 연결하지 않고 다시 부르면 연결한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		role := roleOf("232323232323", ext)
 		e.aws.Do(func(f *testsupport.FakeAWS) { f.DeniedRoles[role] = true })
@@ -365,6 +384,7 @@ func TestAWSConnectRole(t *testing.T) {
 	})
 
 	t.Run("다른 계정에 연결했던 연결이거나 팀의 다른 연결이 쓰는 계정이면 맡아 보지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, "333333333333", "full")
 		st, out := paste(id, roleBody(roleOf("444444444444", ext), "full", ""), e.admin)
@@ -379,17 +399,19 @@ func TestAWSConnectRole(t *testing.T) {
 	})
 
 	t.Run("팀 관리자가 아니면 연결할 수 없고 요청 모양이 틀리면 400", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		_, carol := e.member("Carol", "carol@example.com", "MEMBER")
 		st, out := paste(id, roleBody(roleOf(awsAccount, ext), "full", ""), carol)
 		assert.Equal(t, 403, st)
 		assert.Equal(t, "NOT_TEAM_ADMIN", out["code"])
 		for body, message := range map[string]string{
-			roleBody(" ", "full", ""):                           "must not be blank",
-			roleBody(strings.Repeat("a", 201), "full", ""):      "size must be between 0 and 200",
-			roleBody("x", "admin", ""):                          "잘못된 요청입니다.",
-			`{"roleArn":"x"}`:                                   "잘못된 요청입니다.",
-			roleBody("x", "full", `,"gpuClusterPattern":"a/b"`): `must match "^[-_*?0-9A-Za-z]{0,100}$"`,
+			roleBody(" ", "full", ""):                                                    "must not be blank",
+			roleBody(strings.Repeat("a", 201), "full", ""):                               "size must be between 0 and 200",
+			roleBody("x", "admin", ""):                                                   "잘못된 요청입니다.",
+			`{"roleArn":"x","gpuNodeControl":false}`:                                     "잘못된 요청입니다.",
+			`{"roleArn":"x","accessLevel":"full"}`:                                       "잘못된 요청입니다.",
+			roleBody("x", "full", `,"gpuClusterPattern":"a/b"`):                          `must match "^[-_*?0-9A-Za-z]{0,100}$"`,
 			roleBody("x", "full", `,"gpuClusterPattern":"`+strings.Repeat("a", 101)+`"`): `must match "^[-_*?0-9A-Za-z]{0,100}$"`,
 		} {
 			st, out := paste(id, body, e.admin)
@@ -399,6 +421,7 @@ func TestAWSConnectRole(t *testing.T) {
 	})
 
 	t.Run("해제한 뒤 스택을 다시 만들면 등록해 둔 EKS 마다 옛 access entry 를 지우고 다시 붙인다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, "555555555555", "limited")
 		a := e.saveEKS("web", "555555555555", ext, eksName, "web", "limited")
@@ -422,6 +445,7 @@ func TestAWSConnectRole(t *testing.T) {
 	})
 
 	t.Run("연결된 연결에 다른 레벨로 다시 붙여 넣으면 등록된 EKS 마다 정책을 바꿔 붙이고, 레벨이 그대로면 건드리지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		account := "666666666666"
 		st, _ := paste(id, roleBody(roleOf(account, ext), "limited", ""), e.admin)
@@ -457,6 +481,7 @@ func TestAWSTemplate(t *testing.T) {
 	id, ext := e.start()
 
 	t.Run("팀 값을 기본값으로 채운 템플릿 파일을 내려준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		rec := e.do("GET", "/clusters/aws/connections/"+id+"/template", "", e.admin...)
 		require.Equal(t, 200, rec.Code, rec.Body.String())
 		assert.Equal(t, "application/yaml;charset=UTF-8", rec.Header().Get("Content-Type"))
@@ -469,6 +494,7 @@ func TestAWSTemplate(t *testing.T) {
 	})
 
 	t.Run("템플릿 내려받기에 고른 값을 주면 그 값도 기본값으로 채운다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		rec := e.do("GET", "/clusters/aws/connections/"+id+"/template?accessLevel=limited&allowedNamespaces=ml", "", e.admin...)
 		require.Equal(t, 200, rec.Code)
 		body := rec.Body.String()
@@ -478,6 +504,7 @@ func TestAWSTemplate(t *testing.T) {
 	})
 
 	t.Run("템플릿 내려받기에 잘못된 값을 주면 받지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		for query, message := range map[string]string{
 			"accessLevel=admin":                           "권한 레벨은 full 또는 limited 여야 합니다.",
 			"accessLevel=full&gpuNodeControl=true":        "GPU 노드 조작을 켜면 GPU 클러스터 패턴을 적어야 합니다.",
@@ -491,6 +518,7 @@ func TestAWSTemplate(t *testing.T) {
 	})
 
 	t.Run("팀 관리자가 아니면 템플릿을 받을 수 없다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		_, bob := e.member("Bob", "bob@example.com", "MEMBER")
 		st, code := e.errCode("GET", "/clusters/aws/connections/"+id+"/template", "", bob)
 		assert.Equal(t, 403, st)
@@ -517,6 +545,7 @@ func TestAWSInstall(t *testing.T) {
 	}
 
 	t.Run("연결 명령을 만들면 코드와 CloudShell 한 줄 명령과 만료 시각을 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		before := time.Now()
 		st, out := issue(id, `{"accessLevel":"full"}`, e.admin)
@@ -543,6 +572,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("GPU 노드 조작을 켜고 클러스터 패턴을 비우거나 값이 틀리면 명령을 만들지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		for body, message := range map[string]string{
 			`{"accessLevel":"full","gpuNodeControl":true}`:                         "GPU 노드 조작을 켜면 GPU 클러스터 패턴을 적어야 합니다.",
@@ -558,6 +588,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("팀 관리자가 아니면 연결 명령을 만들 수 없다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		_, bob := e.member("Bob", "bob@example.com", "MEMBER")
 		st, _ := issue(id, `{"accessLevel":"full"}`, bob)
@@ -565,6 +596,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("로그인 없이 코드로 받은 템플릿에는 고른 값까지 모두 기본값으로 들어 있고, 받아도 코드는 남는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		c := code(id, `{"accessLevel":"limited","allowedNamespaces":"team-*","gpuNodeControl":true,"gpuClusterPattern":"gpu-*"}`)
 		rec := e.do("GET", "/aws/install/"+c+"/template", "")
@@ -588,6 +620,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("없거나 만료된 코드로는 템플릿을 받을 수 없고 한 줄 글로 알린다, 명령을 다시 만들면 앞 코드는 못 쓴다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		first := code(id, `{"accessLevel":"full"}`)
 		second := code(id, `{"accessLevel":"limited"}`)
@@ -607,6 +640,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("계정 번호를 알리면 역할 붙여 넣기처럼 역할을 맡아 보고 고른 값으로 연결한 뒤 코드를 지운다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		c := code(id, `{"accessLevel":"full","gpuNodeControl":true,"gpuClusterPattern":"de*"}`)
 		st, text := complete(c, "777777777777")
@@ -623,6 +657,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("해제한 뒤 다시 연결하면 등록해 둔 EKS 의 access entry 를 다시 붙인다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, "888888888888", "limited")
 		e.saveEKS("eight", "888888888888", ext, eksName, "kukie-app", "limited")
@@ -635,6 +670,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("방금 만든 역할을 아직 맡을 수 없으면 503 으로 다시 부르게 하고 코드는 남긴다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		c := code(id, `{"accessLevel":"limited"}`)
 		role := roleOf("999999999999", ext)
@@ -650,6 +686,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("다른 계정에 연결했던 연결이면 맡아 보지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		e.connect(id, "101010101010", "full")
 		c := code(id, `{"accessLevel":"full"}`)
@@ -661,13 +698,14 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("코드를 만든 사람이 더는 팀 관리자가 아니면 연결하지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		// 팀에 다른 관리자가 남아 있다
 		e.member("Dan", "dan@example.com", "ADMIN")
 		c := code(e.mustNew(), `{"accessLevel":"full"}`)
 		_, err := e.pool.Exec(t.Context(), `update tbl_team_membership set role = 'MEMBER' where team_id = $1 and user_id = $2`, e.teamID, e.adminID)
 		require.NoError(t, err)
 		t.Cleanup(func() {
-			_, _ = e.pool.Exec(t.Context(), `update tbl_team_membership set role = 'ADMIN' where team_id = $1 and user_id = $2`, e.teamID, e.adminID)
+			_, _ = e.pool.Exec(context.Background(), `update tbl_team_membership set role = 'ADMIN' where team_id = $1 and user_id = $2`, e.teamID, e.adminID)
 		})
 		st, text := complete(c, "303030303030")
 		assert.Equal(t, 403, st)
@@ -676,6 +714,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("계정 번호가 12자리 숫자가 아니면 받지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		c := code(e.mustNew(), `{"accessLevel":"full"}`)
 		for body, text := range map[string]string{
 			`{"accountId":"12345"}`:        "Kukie: accountId 는 12자리 숫자여야 합니다. (BAD_REQUEST)\n",
@@ -692,6 +731,7 @@ func TestAWSInstall(t *testing.T) {
 	})
 
 	t.Run("한 코드로 너무 많이 시도하면 더 맡아 보지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		c := code(e.mustNew(), `{"accessLevel":"full"}`)
 		e.rdb.Set(t.Context(), "aws-install-code:attempts:"+cluster.HashInstallCode(c), "60", time.Hour)
 		st, text := complete(c, "404040404040")
@@ -713,6 +753,7 @@ func TestEKSCandidates(t *testing.T) {
 	}
 
 	t.Run("연결을 시작한 팀은 설정된 리전의 EKS 클러스터를 본다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		st, out := candidates(body(id, awsAccount), e.admin)
 		require.Equal(t, 200, st, out)
 		assert.JSONEq(t, `[{"name":"prod","region":"ap-northeast-2","status":"ACTIVE","version":"1.33"}]`, out)
@@ -720,6 +761,7 @@ func TestEKSCandidates(t *testing.T) {
 	})
 
 	t.Run("없는 연결·다른 계정·다른 팀·구성원·모양 틀린 계정은 AWS 를 부르지 않고 거절한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		st, code := e.errCode("POST", "/clusters/aws/candidates", body(uuid.NewString(), awsAccount), e.admin)
 		assert.Equal(t, [2]any{404, "AWS_CONNECTION_NOT_STARTED"}, [2]any{st, code})
 
@@ -743,6 +785,7 @@ func TestEKSCandidates(t *testing.T) {
 	})
 
 	t.Run("고객 계정의 역할을 맡지 못하면 알려 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		e.aws.Do(func(f *testsupport.FakeAWS) { f.DeniedRoles[roleOf("131313131313", ext)] = true })
 		st, code := e.errCode("POST", "/clusters/aws/candidates", body(id, "131313131313"), e.admin)
 		assert.Equal(t, [2]any{400, "AWS_ROLE_NOT_ASSUMABLE"}, [2]any{st, code})
@@ -767,6 +810,7 @@ func TestRegisterEKS(t *testing.T) {
 	}
 
 	t.Run("관리자는 EKS 클러스터를 등록하고 자격증명 대신 연결 정보를 암호화해 둔다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		st, out := register(id, awsAccount, " kukie-demo ", " 운영 EKS ", e.admin)
 		require.Equal(t, 201, st, out)
@@ -807,11 +851,12 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("전체 권한으로 연결한 계정의 EKS 는 클러스터 관리자 정책으로 등록한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.connect(id, "141414141414", "full")
 		e.aws.Do(func(f *testsupport.FakeAWS) { f.NoGroups = true })
 		defer e.aws.Do(func(f *testsupport.FakeAWS) { f.NoGroups = false })
-		st, out := register(id, "141414141414", "kukie-demo", "전체", e.admin)
+		st, out := register(id, "141414141414", "kukie-full", "전체", e.admin)
 		require.Equal(t, 201, st, out)
 		assert.Equal(t, "full", out["accessLevel"])
 		en := entry(roleOf("141414141414", ext))
@@ -820,6 +865,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("연결된 계정과 다른 계정, 패턴·시스템 namespace, 설정하지 않은 리전, 없는 연결은 고객 계정을 건드리지 않고 거부한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		e.connect(id, "151515151515", "limited")
 		st, out := register(id, awsOtherAccount, "kukie-demo", "x", e.admin)
@@ -839,6 +885,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("요청 모양이 틀리면 칸 순서대로 처음 걸린 문구를 준다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, _ := e.newConnection()
 		for fields, message := range map[string]string{
 			`"accountId":"1","region":"r","clusterName":"c","namespace":"n","name":"x"`:                                           `must match "\d{12}"`,
@@ -854,6 +901,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("제한된 권한의 계정에서 namespace 를 붙이지 못하면 AllowedNamespaces 를 확인하라고 알리고, 전체 권한이면 스택을 확인하라고 알린다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.aws.Do(func(f *testsupport.FakeAWS) { f.DeniedNamespaces["payments"] = true })
 		st, out := register(id, "161616161616", "payments", "결제", e.admin)
@@ -871,6 +919,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("클러스터에 없는 namespace 면 등록하지 않고 붙인 권한을 거둔다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		st, _ := register(id, "181818181818", "kukie-app", "앱", e.admin)
 		require.Equal(t, 201, st)
@@ -886,6 +935,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("붙인 권한이 아직 퍼지지 않았으면 권한을 남긴 채 등록하지 않고 다시 부르면 등록한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		e.kube.SetNamespaceStatus("slow", 403)
 		st, out := register(id, "191919191919", "slow", "느림", e.admin)
@@ -897,6 +947,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("권한 대기 뒤에도 인증이 안 되는 옛 entry 면 지우고 다시 만들어 같은 EKS 의 다른 namespace 까지 다시 붙인 뒤 등록한다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		id, ext := e.newConnection()
 		account := "202020202021"
 		e.connect(id, account, "limited")
@@ -924,6 +975,7 @@ func TestRegisterEKS(t *testing.T) {
 	})
 
 	t.Run("사설 주소로 풀리는 EKS 엔드포인트는 등록하지 않고 접근 권한도 만들지 않는다", func(t *testing.T) {
+		e.aws.TakeAssumed()
 		strict := newAWSEnv(t, map[string]string{"CLUSTER_ALLOW_LOCAL": "false"})
 		strict.aws.Do(func(f *testsupport.FakeAWS) { f.Clusters[awsRegion][0].Endpoint = "https://10.0.0.5" })
 		id, ext := strict.newConnection()
