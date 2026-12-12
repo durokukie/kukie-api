@@ -98,6 +98,16 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 3회차 — 2026-12-12, 같은 Kotlin 커밋, PR #22 셋째 커밋 (문서만 바꾼 커밋)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48939613344). **다름 1 — 코드를 바꾸지 않았는데 2회차와 결과가 달랐다.**
+
+| 단계 | 다른 곳 | 원인 | 처리 |
+| -- | -- | -- | -- |
+| 이메일 공백 (`{"email":"  "}`) | `message`: Kotlin `must be a well-formed email address`, Go `must not be blank` (2회차에는 Kotlin 도 `must not be blank`) | 이 값은 `@NotBlank` 와 `@Email` 에 **함께** 걸린다. Kotlin 은 `bindingResult.fieldErrors.firstOrNull()` 을 주는데, Hibernate 가 위반을 Set 으로 모아 **순서가 정해져 있지 않다**. 그래서 Kotlin 의 답이 실행마다 바뀐다 | Go 는 Kotlin 주석 순서(NotBlank → Email → Size)로 늘 같은 문구를 준다. ⚠️ 알고 받아들인 차이로 표시하고 [porting.md](porting.md#kotlin-과-다르게-둔-것-알고-있는-차이)에 적음 |
+
+이 때문에 시나리오는 한 값이 검사 하나에만 걸리게 짠다. 둘 이상에 걸리는 단계는 ⚠️ 로 둔다.
+
 ### 2회차 — 2026-12-12, 같은 Kotlin 커밋, PR #22 둘째 커밋
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48939174197). **132 단계 중 131 같음, 알고 받아들인 차이 1, 다름 0.**

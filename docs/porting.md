@@ -45,6 +45,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 필수 설정이 없을 때 (`KUKIE_INTERNAL_TOKEN`, `GITHUB_APP_ID`·`PRIVATE_KEY`) | 서버가 뜨지 않는다 | 뜨고 경고를 남긴다. 그 기능만 401 / 502 | 로컬에서 일부 기능 없이 띄우기 쉽게. 바꿀 수 있다 |
 | Action Plan 계획서 `markdown` 의 YAML 글자 모양 | SnakeYAML: 작은따옴표, 80자에서 줄 접기 | yaml.v3: 큰따옴표, 접지 않음 | 칸 순서·값은 같다. 화면(`PlanDetailDialog`)은 이 원문을 그리지 않는다 |
 | 시간대 이름 대소문자 (`asia/seoul`) | 거절 | macOS 에서는 받는다 | Go `time.LoadLocation` 이 macOS 파일 시스템을 따른다. 배포 이미지(Linux)는 같다 |
+| 검사 둘 이상에 걸린 칸의 오류 문구 (예: 이메일 `"  "` → @NotBlank·@Email) | Hibernate 가 Set 으로 모아 실행마다 다른 문구 | 늘 Kotlin 주석 순서의 첫 문구 | Kotlin 쪽이 정해져 있지 않다. 화면은 `code` 로 판단한다 |
 | 공백 지우기 | Kotlin `trim()` | `strings.TrimSpace` | U+001C~001F, U+0085 처리만 다르다 |
 
 검증 오류 `message` 는 1회차 비교에서 달랐던 것을 고쳤다 (Kotlin 은 Hibernate Validator 기본 문구, 예: `must not be blank`). 새로 찾은 차이는 [compare.md 의 결과](compare.md#실행-기록)에 적고, 받아들이기로 한 것만 이 표로 옮긴다.

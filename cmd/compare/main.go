@@ -40,7 +40,7 @@ const (
 )
 
 // errDifferent 는 다른 곳이 있었다는 뜻이다 (종료 코드 1).
-var errDifferent = errors.New("Kotlin 과 다른 응답이 있습니다")
+var errDifferent = errors.New("응답이 Kotlin 과 다릅니다")
 
 func main() {
 	err := run()
