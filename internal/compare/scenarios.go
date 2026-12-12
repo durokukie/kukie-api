@@ -40,6 +40,9 @@ const promKubeconfig = `apiVersion: v1\nkind: Config\nclusters:\n- name: p\n  cl
 
 const kubeconfig = `apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster:\n    server: https://127.0.0.1:6443\n    insecure-skip-tls-verify: true\ncontexts:\n- name: dev\n  context:\n    cluster: c\n    user: u\n    namespace: web\ncurrent-context: dev\nusers:\n- name: u\n  user:\n    token: abc\n`
 
+// okeKubeconfig 는 OKE 한 줄 스크립트가 만드는 모양의 ServiceAccount 토큰 kubeconfig 다 (가짜 Kubernetes API).
+const okeKubeconfig = `apiVersion: v1\nkind: Config\nclusters: [{name: target, cluster: {server: '{{kubeServer}}', certificate-authority-data: '{{kubeCA}}'}}]\nusers: [{name: kukie-agent, user: {token: '{{kubeToken}}'}}]\ncontexts: [{name: kukie, context: {cluster: target, user: kukie-agent, namespace: 'ignored'}}]\ncurrent-context: kukie\n`
+
 const planPayload = `{"created_at":"2026-10-14T09:00:00.123456+00:00","args":{"kind":"deployment","name":"web","replicas":3},"skill":"실습","target":{"context":"prod","namespace":"web","resources":[{"kind":"deployment","name":"web"}]},"command":["kubectl","scale","deployment/web","--replicas=3","-n","web"],"intent":"web 디플로이먼트를 3개로 늘린다","expected_effects":["파드가 3개가 된다"],"side_effects":["잠깐 부하가 늘 수 있다"]}`
 
 const planCall = `{"tool":"scale_resource","args":{"replicas":3.0,"name":"web","kind":"deployment"},"command":["kubectl","scale","deployment/web","--replicas=3","-n","web"],"risk":"caution","target":{"context":"prod","namespace":"web","resources":[{"kind":"deployment","name":"web"}]}}`
@@ -231,6 +234,38 @@ func Scenario() []Step {
 		Step{Name: "OKE 주간 보고서 기다리기", Hook: waitReady("okeWeekly", "admin")},
 		Step{Name: "OKE 주간 보고서 (본문)", As: "admin", Method: "GET", Path: "/reports/{{okeWeekly}}"},
 		Step{Name: "OCI 토큰 교환 횟수", Inspect: func(t *Target) any { return t.OCI.Exchanges() }},
+	)
+
+	// OCI Cloud Shell 한 줄로 OKE 연결 (ServiceAccount 토큰 kubeconfig). 두 서버가 같은 가짜 Kubernetes API 에 닿아 본 뒤 등록한다
+	okeIssue := func(body string) string { return `{"teamId":"{{team}}",` + body + `}` }
+	add(
+		Step{Name: "OKE 한 줄: 팀원은 못 만듦", As: "bob", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"full"`)},
+		Step{Name: "OKE 한 줄: 권한 레벨 틀림", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"admin"`)},
+		Step{Name: "OKE 한 줄: teamId 없음", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: `{"accessLevel":"full"}`},
+		Step{Name: "OKE 한 줄: limited 에 namespace 없음", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"limited"`)},
+		Step{Name: "OKE 한 줄: 시스템 namespace", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"limited","namespaces":["web","kukie-system"]`)},
+		Step{Name: "OKE 한 줄: 같은 namespace 두 번", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"limited","namespaces":["web"," web "]`)},
+		Step{Name: "OKE 한 줄: 기본 namespace 가 고른 것 밖", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"limited","namespaces":["web"],"defaultNamespace":"api"`)},
+		Step{Name: "OKE 한 줄: full 에 kube-system", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"full","defaultNamespace":"kube-system"`)},
+		Step{Name: "OKE 한 줄: 기본 namespace 64자", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"full","defaultNamespace":"`+strings.Repeat("a", 64)+`"`)},
+		Step{Name: "OKE 한 줄: 이름 101자", As: "admin", Method: "POST", Path: "/clusters/oke/install-code", Body: okeIssue(`"accessLevel":"full","name":"`+strings.Repeat("x", 101)+`"`)},
+		Step{Name: "OKE 한 줄 명령 만들기", As: "admin", Method: "POST", Path: "/clusters/oke/install-code",
+			Body: okeIssue(`"accessLevel":"limited","namespaces":[" web ","api",""],"defaultNamespace":" api "`), Save: map[string]string{"okeCode": "code"}},
+		Step{Name: "OKE 스크립트 (공개)", Method: "GET", Path: "/oke/install/{{okeCode}}/script"},
+		Step{Name: "OKE 스크립트: 모양 틀린 코드", Method: "GET", Path: "/oke/install/short/script"},
+		Step{Name: "OKE 스크립트: 없는 코드", Method: "GET", Path: "/oke/install/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/script"},
+		Step{Name: "OKE 마치기: 본문 null", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `null`},
+		Step{Name: "OKE 마치기: 깨진 JSON", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `{"kubeconfig":`},
+		Step{Name: "OKE 마치기: kubeconfig 없음", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `{"clusterName":"x"}`},
+		Step{Name: "OKE 마치기: 클러스터 이름 256자", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `{"kubeconfig":"x","clusterName":"` + strings.Repeat("x", 256) + `"}`},
+		Step{Name: "OKE 마치기: 없는 코드", Method: "POST", Path: "/oke/install/short/complete", Body: `{"kubeconfig":"` + okeKubeconfig + `"}`},
+		Step{Name: "OKE 마치기: kubeconfig 아님", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `{"kubeconfig":"hello"}`},
+		Step{Name: "OKE 마치기: 닿지 못함", Method: "POST", Path: "/oke/install/{{okeCode}}/complete",
+			Body: `{"kubeconfig":"` + strings.ReplaceAll(okeKubeconfig, "{{kubeServer}}", "https://127.0.0.1:1") + `","clusterName":"x"}`},
+		Step{Name: "OKE 마치기", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `{"kubeconfig":"` + okeKubeconfig + `","clusterName":"  oke  "}`},
+		Step{Name: "OKE 마치기: 쓴 코드", Method: "POST", Path: "/oke/install/{{okeCode}}/complete", Body: `{"kubeconfig":"` + okeKubeconfig + `"}`},
+		Step{Name: "OKE 스크립트: 쓴 코드", Method: "GET", Path: "/oke/install/{{okeCode}}/script"},
+		Step{Name: "OKE 한 줄로 등록한 클러스터", As: "admin", Method: "GET", Path: "/clusters?teamId={{team}}"},
 	)
 
 	// GitOps
