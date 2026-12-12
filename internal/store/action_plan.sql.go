@@ -50,6 +50,36 @@ func (q *Queries) CloseActionPlan(ctx context.Context, arg CloseActionPlanParams
 	return i, err
 }
 
+const countActionPlansByRuns = `-- name: CountActionPlansByRuns :many
+select run_id, count(*)::bigint as plans from tbl_action_plan where run_id = any($1::uuid[]) group by run_id
+`
+
+type CountActionPlansByRunsRow struct {
+	RunID uuid.UUID
+	Plans int64
+}
+
+// status 필터로 빠진 같은 run 의 계획도 세야 하므로 따로 센다.
+func (q *Queries) CountActionPlansByRuns(ctx context.Context, runIds []uuid.UUID) ([]CountActionPlansByRunsRow, error) {
+	rows, err := q.db.Query(ctx, countActionPlansByRuns, runIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountActionPlansByRunsRow{}
+	for rows.Next() {
+		var i CountActionPlansByRunsRow
+		if err := rows.Scan(&i.RunID, &i.Plans); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createActionPlan = `-- name: CreateActionPlan :one
 insert into tbl_action_plan (id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash,
                              created_at, updated_at)
@@ -174,6 +204,17 @@ func (q *Queries) GetActionPlanByToolCall(ctx context.Context, arg GetActionPlan
 	return i, err
 }
 
+const getChatSessionIDByRun = `-- name: GetChatSessionIDByRun :one
+select session_id from tbl_chat_run where id = $1
+`
+
+func (q *Queries) GetChatSessionIDByRun(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getChatSessionIDByRun, id)
+	var session_id uuid.UUID
+	err := row.Scan(&session_id)
+	return session_id, err
+}
+
 const listActionPlanCodesLike = `-- name: ListActionPlanCodesLike :many
 select code from tbl_action_plan where code like $1::text
 `
@@ -269,6 +310,76 @@ func (q *Queries) ListActionPlansByRuns(ctx context.Context, runIds []uuid.UUID)
 			&i.AppliedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActionPlansVisibleTo = `-- name: ListActionPlansVisibleTo :many
+
+select p.id, p.code, p.run_id, p.tool_call_id, p.tool_name, p.status, p.risk, p.payload, p.request_hash, p.decision, p.execution_result, p.failure_reason, p.applied_at, p.created_at, p.updated_at, s.cluster_id, s.user_id as owner_id, u.name as owner_name
+from tbl_action_plan p
+    join tbl_chat_run r on r.id = p.run_id
+    join tbl_chat_session s on s.id = r.session_id
+    join tbl_cluster c on c.id = s.cluster_id
+    join tbl_user u on u.id = s.user_id
+where ((s.user_id = $1 and s.visibility = 'PRIVATE')
+    or (s.visibility = 'SHARED'
+        and c.team_id in (select m.team_id from tbl_team_membership m where m.user_id = $1)))
+  and ($2::uuid is null or s.cluster_id = $2)
+  and ($3::text is null or p.status = $3)
+order by p.updated_at desc
+`
+
+type ListActionPlansVisibleToParams struct {
+	UserID    uuid.UUID
+	ClusterID *uuid.UUID
+	Status    *string
+}
+
+type ListActionPlansVisibleToRow struct {
+	TblActionPlan TblActionPlan
+	ClusterID     uuid.UUID
+	OwnerID       uuid.UUID
+	OwnerName     string
+}
+
+// 화면이 쓰는 /action-plans (Kotlin ActionPlanController)
+// 범위가 ListChatSessionsVisibleTo 와 같아야 한다 (내 private 대화 + 내가 멤버인 팀의 shared 대화).
+func (q *Queries) ListActionPlansVisibleTo(ctx context.Context, arg ListActionPlansVisibleToParams) ([]ListActionPlansVisibleToRow, error) {
+	rows, err := q.db.Query(ctx, listActionPlansVisibleTo, arg.UserID, arg.ClusterID, arg.Status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActionPlansVisibleToRow{}
+	for rows.Next() {
+		var i ListActionPlansVisibleToRow
+		if err := rows.Scan(
+			&i.TblActionPlan.ID,
+			&i.TblActionPlan.Code,
+			&i.TblActionPlan.RunID,
+			&i.TblActionPlan.ToolCallID,
+			&i.TblActionPlan.ToolName,
+			&i.TblActionPlan.Status,
+			&i.TblActionPlan.Risk,
+			&i.TblActionPlan.Payload,
+			&i.TblActionPlan.RequestHash,
+			&i.TblActionPlan.Decision,
+			&i.TblActionPlan.ExecutionResult,
+			&i.TblActionPlan.FailureReason,
+			&i.TblActionPlan.AppliedAt,
+			&i.TblActionPlan.CreatedAt,
+			&i.TblActionPlan.UpdatedAt,
+			&i.ClusterID,
+			&i.OwnerID,
+			&i.OwnerName,
 		); err != nil {
 			return nil, err
 		}

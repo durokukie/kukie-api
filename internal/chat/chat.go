@@ -304,3 +304,16 @@ func (s *Service) Delete(ctx context.Context, id, userID uuid.UUID) error {
 		return q.DeleteChatSession(ctx, a.session.ID)
 	})
 }
+
+// CanReadSession 은 그 대화를 볼 수 있는지 본다. 없는 대화면 false.
+// 다른 도메인(실행 계획 상세)이 같은 읽기 규칙을 쓰게 내보낸다. actionplan 이 chat 을 import 하면 순환이라 app 이 넘겨준다.
+func CanReadSession(ctx context.Context, q *store.Queries, sessionID, userID uuid.UUID) (bool, error) {
+	row, err := q.GetChatSessionWithTeam(ctx, sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return canRead(ctx, q, row.TblChatSession, row.TeamID, userID)
+}

@@ -314,6 +314,138 @@ components:
         - approved
         - userId
       type: object
+    DetailResponse:
+      additionalProperties: false
+      properties:
+        appliedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        argocd:
+          additionalProperties: {}
+          description: ArgoCD 가 관리하는 리소스면 에이전트가 붙인 경고. 아니면 null
+          type: object
+        args:
+          additionalProperties: {}
+          type: object
+        code:
+          type: string
+        command:
+          items: {}
+          type:
+            - array
+            - "null"
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        decision: {}
+        decisionGuidance:
+          type:
+            - string
+            - "null"
+        dryRunResult:
+          additionalProperties: {}
+          type: object
+        executionResult: {}
+        expectedEffects:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        failureReason:
+          type:
+            - string
+            - "null"
+        gitops:
+          additionalProperties: {}
+          description: 새 리소스 PR 계획일 때만 (new_resources·risk_warnings). diff 같은 다른 칸은 내주지 않는다
+          type: object
+        id:
+          type: string
+        markdown:
+          description: 계획서 (YAML 머리 + Intent·효과)
+          type: string
+        mergeCommit:
+          type:
+            - string
+            - "null"
+        pullRequestNumber:
+          description: GitOps 길일 때만
+          format: int64
+          type:
+            - integer
+            - "null"
+        pullRequestUrl:
+          type:
+            - string
+            - "null"
+        risk:
+          enum:
+            - caution
+            - destructive
+          type: string
+        runId:
+          type: string
+        sideEffects:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        skill:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+        syncResult:
+          additionalProperties: {}
+          type: object
+        target:
+          additionalProperties: {}
+          type: object
+        title:
+          type: string
+        toolName:
+          type: string
+        updatedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+      required:
+        - id
+        - code
+        - runId
+        - status
+        - risk
+        - failureReason
+        - decision
+        - executionResult
+        - appliedAt
+        - createdAt
+        - updatedAt
+        - markdown
+        - title
+        - toolName
+        - command
+        - args
+        - target
+        - skill
+        - expectedEffects
+        - sideEffects
+        - dryRunResult
+        - decisionGuidance
+        - argocd
+        - pullRequestNumber
+        - pullRequestUrl
+        - mergeCommit
+        - syncResult
+      type: object
     Discovery:
       additionalProperties: false
       properties:
@@ -1047,6 +1179,55 @@ components:
         - run
         - created
       type: object
+    SummaryResponse:
+      additionalProperties: false
+      properties:
+        approvals:
+          description: 같은 run 의 계획 수 (status 필터와 상관없이)
+          format: int64
+          type: integer
+        clusterId:
+          type: string
+        code:
+          type: string
+        id:
+          type: string
+        requestedBy:
+          description: 대화를 만든 사람
+          type: string
+        requestedByName:
+          type: string
+        risk:
+          enum:
+            - caution
+            - destructive
+          type: string
+        running:
+          description: EXECUTING 인지
+          type: boolean
+        status:
+          type: string
+        title:
+          description: intent, 없으면 도구 이름
+          type: string
+        updatedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+      required:
+        - id
+        - code
+        - clusterId
+        - title
+        - status
+        - running
+        - risk
+        - requestedBy
+        - requestedByName
+        - updatedAt
+        - approvals
+      type: object
     SyncInputBody:
       additionalProperties: true
       properties:
@@ -1670,6 +1851,89 @@ info:
   version: 0.1.0
 openapi: 3.1.0
 paths:
+  /action-plans:
+    get:
+      operationId: get-action-plans
+      parameters:
+        - description: 주면 그 클러스터의 대화만
+          explode: false
+          in: query
+          name: clusterId
+          schema:
+            description: 주면 그 클러스터의 대화만
+            format: uuid
+            type: string
+        - description: 주면 그 상태만
+          explode: false
+          in: query
+          name: status
+          schema:
+            description: 주면 그 상태만
+            enum:
+              - DRAFT
+              - WAITING_APPROVAL
+              - APPROVED
+              - EXECUTING
+              - APPLIED
+              - EFFECT_VERIFIED
+              - REJECTED
+              - EXPIRED
+              - STALE
+              - FAILED
+              - UNKNOWN
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/SummaryResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 볼 수 있는 대화의 계획 (최근에 바뀐 것부터)
+      tags:
+        - action-plan
+  /action-plans/{planId}:
+    get:
+      operationId: get-action-plan
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetailResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 계획 상세 (계획서 markdown 과 항목별 칸)
+      tags:
+        - action-plan
   /actuator/health:
     get:
       operationId: health
