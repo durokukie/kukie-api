@@ -75,6 +75,15 @@ func TestInternalClusterAPI(t *testing.T) {
 		assert.Equal(t, 401, st, "내부 토큰 없음")
 	})
 
+	t.Run("kubeconfig 로 등록한 클러스터는 구성을 지원하지 않는다고 알리고, 다른 팀은 404", func(t *testing.T) {
+		rec := a.do("GET", "/clusters/"+id+"/setup", "", admin...)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		assert.Equal(t, map[string]any{"status": "unsupported", "kubernetesVersion": nil, "platformVersion": nil, "endpointPublic": nil,
+			"endpointPrivate": nil, "serviceCidr": nil, "addons": []any{}, "nodegroups": []any{}, "subnets": []any{}}, decode[map[string]any](t, rec))
+		st, cd := a.errCode("GET", "/clusters/"+id+"/setup", "", carol)
+		assert.Equal(t, [2]any{404, "NOT_FOUND"}, [2]any{st, cd})
+	})
+
 	t.Run("Kukie 나가는 주소", func(t *testing.T) {
 		rec := a.do("GET", "/clusters/egress", "", admin...)
 		require.Equal(t, 200, rec.Code, rec.Body.String())

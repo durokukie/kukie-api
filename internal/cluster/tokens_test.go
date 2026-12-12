@@ -19,7 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
+	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -77,7 +79,7 @@ func TestEKSTokens(t *testing.T) {
 	}))
 	defer stsServer.Close()
 	identity := &fakeIdentity{}
-	eks := NewEKSTokens(store.New(pool), identity, "ap-northeast-2", func(o *sts.Options) { o.BaseEndpoint = aws.String(stsServer.URL) })
+	eks := NewEKSTokens(store.New(pool), identity, "ap-northeast-2", func(o *sts.Options) { o.BaseEndpoint = awsv2.String(stsServer.URL) })
 	stored := map[string]string{"type": "eks", "accountId": "123456789012", "externalId": externalID, "region": "us-west-2", "clusterName": "prod"}
 	ctx := context.Background()
 
@@ -126,7 +128,7 @@ func TestEKSTokens(t *testing.T) {
 		before := calls.Load()
 		other := map[string]string{"type": "eks", "accountId": "1", "externalId": "missing", "region": "r", "clusterName": "c"}
 		_, err := eks.Token(ctx, store.TblCluster{}, other)
-		assert.ErrorContains(t, err, "AWS 연결이 없어")
+		assert.ErrorIs(t, err, ErrAWSRoleNotAssumable)
 		_, err = eks.Token(ctx, store.TblCluster{}, map[string]string{"token": "abc"})
 		assert.Error(t, err)
 		assert.Equal(t, before, calls.Load())
@@ -236,5 +238,120 @@ func TestOKETokens(t *testing.T) {
 		defer deny.Close()
 		_, err := oke.exchange(ctx, ociTarget{teamID: team, domainURL: deny.URL, clientID: "c", secret: "s"})
 		assert.ErrorContains(t, err, "invalid_grant: trust not found")
+	})
+}
+
+// Kotlin AwsClusterIntegrationTest 의 '클러스터 구성 조회' 경우를 가짜 STS·EKS·EC2 로 본다.
+func TestEKSDescribeSetup(t *testing.T) {
+	testsupport.SkipIfShort(t)
+	pool := testsupport.Postgres(t)
+	team, user := seedTeam(t, pool)
+	externalID := "ext-" + uuid.NewString()[:8]
+	_, err := pool.Exec(context.Background(), `insert into tbl_aws_connection (id, team_id, external_id, created_by, created_at, updated_at) values ($1, $2, $3, $4, now(), now())`,
+		uuid.New(), team, externalID, user)
+	require.NoError(t, err)
+
+	var mode string // "", "v2"(인벤토리 거절), "missing"(클러스터 없음), "deny-role"(역할 거절), "oidc"(발급자 못 읽음)
+	aws := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(raw))
+		jsonReply := func(status int, errType, body string) {
+			w.Header().Set("Content-Type", "application/json")
+			if errType != "" {
+				w.Header().Set("X-Amzn-Errortype", errType)
+			}
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}
+		switch {
+		case form.Get("Action") == "AssumeRoleWithWebIdentity":
+			w.Header().Set("Content-Type", "text/xml")
+			switch mode {
+			case "deny-role":
+				w.WriteHeader(403)
+				_, _ = io.WriteString(w, `<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>no</Message></Error></ErrorResponse>`)
+			case "oidc":
+				w.WriteHeader(400)
+				_, _ = io.WriteString(w, `<ErrorResponse><Error><Type>Sender</Type><Code>IDPCommunicationError</Code><Message>jwks</Message></Error></ErrorResponse>`)
+			default:
+				_, _ = io.WriteString(w, `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIA</AccessKeyId>`+
+					`<SecretAccessKey>s</SecretAccessKey><SessionToken>t</SessionToken><Expiration>2030-01-01T00:00:00Z</Expiration></Credentials>`+
+					`</AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`)
+			}
+		case form.Get("Action") == "DescribeSubnets":
+			w.Header().Set("Content-Type", "text/xml")
+			_, _ = io.WriteString(w, `<DescribeSubnetsResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><subnetSet>`+
+				`<item><subnetId>subnet-c</subnetId><availabilityZone>ap-northeast-2c</availabilityZone><cidrBlock>10.60.64.0/19</cidrBlock></item>`+
+				`<item><subnetId>subnet-a</subnetId><availabilityZone>ap-northeast-2a</availabilityZone><cidrBlock>10.60.0.0/19</cidrBlock></item>`+
+				`</subnetSet></DescribeSubnetsResponse>`)
+		case r.URL.Path == "/clusters/prod":
+			if mode == "missing" {
+				jsonReply(404, "ResourceNotFoundException", `{"message":"No cluster found"}`)
+				return
+			}
+			jsonReply(200, "", `{"cluster":{"name":"prod","version":"1.31","platformVersion":"eks.12",`+
+				`"resourcesVpcConfig":{"vpcId":"vpc-1","endpointPublicAccess":true,"endpointPrivateAccess":false},`+
+				`"kubernetesNetworkConfig":{"serviceIpv4Cidr":"172.20.0.0/16"}}}`)
+		case r.URL.Path == "/clusters/prod/addons" && mode == "v2":
+			jsonReply(403, "AccessDeniedException", `{"message":"not authorized"}`)
+		case r.URL.Path == "/clusters/prod/addons":
+			jsonReply(200, "", `{"addons":["vpc-cni","coredns","gone"]}`)
+		case r.URL.Path == "/clusters/prod/addons/gone":
+			jsonReply(404, "ResourceNotFoundException", `{"message":"gone"}`)
+		case strings.HasPrefix(r.URL.Path, "/clusters/prod/addons/"):
+			name := strings.TrimPrefix(r.URL.Path, "/clusters/prod/addons/")
+			jsonReply(200, "", `{"addon":{"addonName":"`+name+`","addonVersion":"v1.19.0-eksbuild.1","status":"ACTIVE"}}`)
+		case r.URL.Path == "/clusters/prod/node-groups":
+			jsonReply(200, "", `{"nodegroups":["ng-1"]}`)
+		case r.URL.Path == "/clusters/prod/node-groups/ng-1":
+			jsonReply(200, "", `{"nodegroup":{"nodegroupName":"ng-1","instanceTypes":["t3.large"],"capacityType":"ON_DEMAND",`+
+				`"scalingConfig":{"desiredSize":2,"minSize":1,"maxSize":3},"subnets":["subnet-c","subnet-a","subnet-a"]}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer aws.Close()
+	base := awsv2.String(aws.URL)
+	tokens := NewEKSTokens(store.New(pool), &fakeIdentity{}, "ap-northeast-2", func(o *sts.Options) { o.BaseEndpoint = base }).
+		WithAWSEndpoints([]func(*eks.Options){func(o *eks.Options) { o.BaseEndpoint = base }}, []func(*ec2.Options){func(o *ec2.Options) { o.BaseEndpoint = base }})
+	stored := map[string]string{"type": "eks", "accountId": "123456789012", "externalId": externalID, "region": "ap-northeast-2", "clusterName": "prod"}
+	ctx := context.Background()
+
+	t.Run("구성원은 EKS 클러스터의 애드온·노드 그룹·서브넷을 본다", func(t *testing.T) {
+		got, err := tokens.DescribeSetup(ctx, stored)
+		require.NoError(t, err)
+		raw, _ := json.Marshal(got)
+		assert.JSONEq(t, `{"status":"ok","kubernetesVersion":"1.31","platformVersion":"eks.12","endpointPublic":true,"endpointPrivate":false,
+			"serviceCidr":"172.20.0.0/16",
+			"addons":[{"name":"coredns","version":"v1.19.0-eksbuild.1","status":"ACTIVE"},{"name":"vpc-cni","version":"v1.19.0-eksbuild.1","status":"ACTIVE"}],
+			"nodegroups":[{"name":"ng-1","instanceTypes":["t3.large"],"capacityType":"ON_DEMAND","desired":2,"min":1,"max":3,"zones":["ap-northeast-2a","ap-northeast-2c"]}],
+			"subnets":[{"zone":"ap-northeast-2a","cidr":"10.60.0.0/19"},{"zone":"ap-northeast-2c","cidr":"10.60.64.0/19"}]}`, string(raw))
+	})
+
+	t.Run("템플릿 v3 이전 역할이면 버전만 주고 권한이 필요하다고 알린다", func(t *testing.T) {
+		mode = "v2"
+		got, err := tokens.DescribeSetup(ctx, stored)
+		require.NoError(t, err)
+		assert.Equal(t, "permission_required", got.Status)
+		assert.Equal(t, "1.31", *got.KubernetesVersion)
+		assert.Equal(t, "172.20.0.0/16", *got.ServiceCidr)
+		assert.Empty(t, got.Addons)
+		assert.Empty(t, got.Nodegroups)
+		assert.Empty(t, got.Subnets)
+	})
+
+	t.Run("클러스터가 없으면 EKS_CLUSTER_NOT_FOUND", func(t *testing.T) {
+		mode = "missing"
+		_, err := tokens.DescribeSetup(ctx, stored)
+		assert.ErrorIs(t, err, ErrEKSClusterNotFound)
+	})
+
+	t.Run("역할을 맡지 못하면 AWS_ROLE_NOT_ASSUMABLE, 발급자를 못 읽으면 AWS_OIDC_UNREACHABLE", func(t *testing.T) {
+		for m, want := range map[string]error{"deny-role": ErrAWSRoleNotAssumable, "oidc": ErrAWSOIDCUnreachable} {
+			mode = m
+			fresh := NewEKSTokens(store.New(pool), &fakeIdentity{}, "ap-northeast-2", func(o *sts.Options) { o.BaseEndpoint = base; o.RetryMaxAttempts = 1 })
+			_, err := fresh.DescribeSetup(ctx, stored)
+			assert.ErrorIs(t, err, want, m)
+		}
 	})
 }

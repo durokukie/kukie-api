@@ -110,6 +110,8 @@ func Scenario() []Step {
 		Step{Name: "다른 namespace 로 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"stage","namespace":"stage","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"cluster2": "id"}},
 		Step{Name: "클러스터 목록", As: "bob", Method: "GET", Path: "/clusters"},
 		Step{Name: "Kukie 나가는 주소", As: "bob", Method: "GET", Path: "/clusters/egress"},
+		Step{Name: "kubeconfig 클러스터 구성 (unsupported)", As: "bob", Method: "GET", Path: "/clusters/{{cluster}}/setup"},
+		Step{Name: "남의 클러스터 구성 404", As: "carol", Method: "GET", Path: "/clusters/{{cluster}}/setup"},
 		Step{Name: "에이전트: 클러스터 연결 정보", As: "agent:admin", Method: "GET", Path: "/internal/clusters/{{cluster}}/connection?expectedFingerprint={{fp}}"},
 		Step{Name: "에이전트: 바뀐 클러스터", As: "agent:admin", Method: "GET", Path: "/internal/clusters/{{cluster}}/connection?expectedFingerprint=other"},
 		Step{Name: "에이전트: 남의 클러스터", As: "agent:carol", Method: "GET", Path: "/internal/clusters/{{cluster}}/connection"},

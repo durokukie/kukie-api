@@ -17,13 +17,14 @@ import (
 // Handler 는 /clusters 경로 묶음이다.
 type Handler struct {
 	egressCIDRs []string
+	setup       SetupReader
 	svc         *Service
 	authn       *auth.Authenticator
 }
 
 // NewHandler 를 만든다.
-func NewHandler(svc *Service, authn *auth.Authenticator, egressCIDRs []string) *Handler {
-	return &Handler{svc: svc, authn: authn, egressCIDRs: egressCIDRs}
+func NewHandler(svc *Service, authn *auth.Authenticator, egressCIDRs []string, setup SetupReader) *Handler {
+	return &Handler{svc: svc, authn: authn, egressCIDRs: egressCIDRs, setup: setup}
 }
 
 // ClusterPath 는 {clusterId} 경로다. 다른 입력에 끼워 넣으므로 공개 타입이다.
@@ -87,12 +88,31 @@ func (h *Handler) Register(api huma.API) {
 	huma.Register(api, op("get-clusters", http.MethodGet, "/clusters", "클러스터 목록", 0), h.list)
 	huma.Register(api, op("get-cluster-egress", http.MethodGet, "/clusters/egress", "고객이 클러스터 API 허용 목록에 넣을 Kukie 나가는 주소", 0), h.egress)
 	huma.Register(api, op("get-cluster", http.MethodGet, "/clusters/{clusterId}", "클러스터 하나. 남의 팀 것은 404", 0), h.get)
+	huma.Register(api, op("get-cluster-setup", http.MethodGet, "/clusters/{clusterId}/setup", "EKS 클러스터 구성 (버전·엔드포인트·애드온·노드 그룹·서브넷). EKS 가 아니면 unsupported", 0), h.setupInfo)
 	huma.Register(api, op("get-cluster-conversation-count", http.MethodGet, "/clusters/{clusterId}/conversations/count", "이 클러스터를 쓰는 대화 수 (관리자)", 0), h.count)
 	huma.Register(api, op("update-cluster", http.MethodPatch, "/clusters/{clusterId}", "이름·namespace 바꾸기 (관리자)", 0), h.update)
 	huma.Register(api, op("delete-cluster", http.MethodDelete, "/clusters/{clusterId}", "클러스터 삭제 (관리자)", http.StatusNoContent), h.delete)
 }
 
 type egressOutput struct{ Body EgressResponse }
+
+type setupOutput struct{ Body SetupResponse }
+
+func (h *Handler) setupInfo(ctx context.Context, in *ClusterPath) (*setupOutput, error) {
+	userID, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := parse(in.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	res, err := h.svc.Setup(ctx, id, userID, h.setup)
+	if err != nil {
+		return nil, err
+	}
+	return &setupOutput{Body: res}, nil
+}
 
 func (h *Handler) egress(context.Context, *struct{}) (*egressOutput, error) {
 	return &egressOutput{Body: EgressResponse{EgressCidrs: h.egressCIDRs}}, nil
