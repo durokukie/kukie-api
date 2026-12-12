@@ -215,10 +215,10 @@ func Run(ctx context.Context, kotlin, golang *Target, steps []Step, fixed map[st
 			}
 		}
 		if s.Hook == nil && r.KotlinErr == nil && r.GoErr == nil {
-			r.Differences = Diff(
+			r.Differences = append(r.Differences, Diff(
 				map[string]any{"status": float64(r.Kotlin.Status), "contentType": mediaType(r.Kotlin.ContentType), "headers": anyMap(r.Kotlin.Headers), "body": r.Kotlin.Body},
 				map[string]any{"status": float64(r.Go.Status), "contentType": mediaType(r.Go.ContentType), "headers": anyMap(r.Go.Headers), "body": r.Go.Body},
-			)
+			)...)
 		}
 		results = append(results, r)
 	}

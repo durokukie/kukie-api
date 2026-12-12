@@ -328,6 +328,18 @@ func insertOKE(ctx context.Context, t *Target) error {
 // realKubeconfig 는 CI 가 kind 에 띄운 진짜 클러스터를 ServiceAccount 토큰으로 읽는 kubeconfig 다.
 const realKubeconfig = `apiVersion: v1\nkind: Config\nclusters:\n- name: kind\n  cluster:\n    server: {{realServer}}\n    certificate-authority-data: {{realCA}}\ncontexts:\n- name: kind\n  context:\n    cluster: kind\n    user: u\n    namespace: default\ncurrent-context: kind\nusers:\n- name: u\n  user:\n    token: {{realToken}}\n`
 
+// WithRealPrometheus 는 진짜 클러스터 단계들을 가짜 클러스터 단계 바로 뒤에 넣는다.
+// 시나리오 끝에서는 앞 단계들 때문에 admin 이 그 팀에 클러스터를 등록하지 못하므로(403), 등록이 되는 자리에 넣는다.
+func WithRealPrometheus(steps []Step) []Step {
+	for i, s := range steps {
+		if s.Name == "OCI 토큰 교환 횟수" {
+			out := append(append(append([]Step{}, steps[:i+1]...), RealPrometheus()...), steps[i+1:]...)
+			return out
+		}
+	}
+	return append(steps, RealPrometheus()...)
+}
+
 // RealPrometheus 는 진짜 kube-prometheus-stack 을 읽는 단계들이다 (CI 의 kind 클러스터가 있을 때만 붙인다).
 // 지표 값은 두 서버가 읽은 몇 초 사이에도 바뀌므로 숫자는 # 로 바꿔 모양만 비교하고, 지표 표가 실렸는지는 Want 로 따로 본다.
 func RealPrometheus() []Step {

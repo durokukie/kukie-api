@@ -206,7 +206,7 @@ func run() error {
 	}
 	steps := compare.Scenario()
 	if *realServer != "" {
-		steps = append(steps, compare.RealPrometheus()...)
+		steps = compare.WithRealPrometheus(steps)
 	}
 	results := compare.Run(ctx, kotlin, golang, steps, compare.Fixed())
 	logger.Info("가짜 Kubernetes 가 OKE 토큰으로 받은 요청", "count", kube.OKECalls())
