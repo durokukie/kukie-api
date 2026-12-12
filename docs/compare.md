@@ -117,6 +117,14 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 8회차 — 2026-12-12, PR #27 (경로 지도, 진짜 Prometheus)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48947853169). **163 단계 중 158 같음, 알고 받아들인 차이 2, 다름 0.**
+
+- **진짜 Prometheus**: kind + kube-prometheus-stack 을 두 서버가 ServiceAccount 토큰으로 등록하고, 진짜 Prometheus 를 서비스 프록시로 읽어 주간 보고서를 만들었다. 숫자를 뺀 본문이 같았고, 두 서버 모두 지표 표·노드·CPU·메모리 줄이 실렸다(`Want`).
+- **경로 지도**: Kotlin 경로 185 개 중 74 개 옮김, 111 개 아직. 많이 남은 묶음: 호스팅 25, 클러스터 서빙 15, GPU 12, 사용자 서빙 11, AWS 연결 10, 로그인 7, OCI·OKE 연결 13, 회원 5.
+- 고친 것 (첫 시도): ① 기대값(`Want`) 차이를 두 서버 비교가 덮어써서 둘 다 똑같이 실패해도 통과하던 것 — 이어 붙이게 고치고 시험을 더함. ② 진짜 클러스터 단계가 시나리오 끝이라 admin 이 등록하지 못함(둘 다 403) — 가짜 클러스터 단계 바로 뒤로 옮김.
+
 ### 7회차 — 2026-12-12, PR #26 (EKS·OKE 토큰)
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48946708958). **158 단계 중 154 같음, 알고 받아들인 차이 2, 다름 0.**
