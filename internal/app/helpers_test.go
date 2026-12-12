@@ -35,7 +35,7 @@ func newTestApp(t *testing.T, env map[string]string) testApp {
 	pool := testsupport.Postgres(t)
 	rdb := testsupport.Redis(t)
 	all := map[string]string{"JWT_SECRET": testSecret, "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "cs",
-		"KUKIE_CREDENTIAL_KEY": testCredentialKey}
+		"KUKIE_CREDENTIAL_KEY": testCredentialKey, "MAIL_SENDER": "log"}
 	for k, v := range env {
 		all[k] = v
 	}

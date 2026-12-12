@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/inbox"
 	"github.com/durokukie/kukie-api/internal/llm"
+	"github.com/durokukie/kukie-api/internal/mail"
 	"github.com/durokukie/kukie-api/internal/oidc"
 	"github.com/durokukie/kukie-api/internal/platform/redis"
 	"github.com/durokukie/kukie-api/internal/report"
@@ -27,6 +29,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/store"
 	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
+	"github.com/durokukie/kukie-api/internal/verification"
 )
 
 // App 은 조립된 서버다. 시험에서 바꿀 부품(GitHub 주소)을 밖으로 내 둔다.
@@ -68,8 +71,16 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
 	github := auth.NewGitHub(cfg.Auth.GitHubClientID, cfg.Auth.GitHubClientSecret)
 	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger))
-	authSvc := auth.NewService(pool, tokens, sessions, github)
-	teamSvc := team.NewService(pool, team.NewLinkCodec(cfg.Auth.JWTSecret), team.LogMailer{Logger: logger})
+	// 메일: Kotlin 처럼 AWS SES 로 보낸다. 자격 증명은 SDK 기본 순서(IRSA·환경 변수)로 찾고, 없으면 보낼 때 실패한다
+	var mailer mail.Sender = mail.Log{Logger: logger}
+	if cfg.MailSender == "ses" {
+		if mailer, err = mail.NewSES(context.Background(), cfg.Cluster.AWSRegion, cfg.MailFrom); err != nil {
+			return nil, fmt.Errorf("SES: %w", err)
+		}
+	}
+	codes := verification.NewStore(rdb.Client)
+	authSvc := auth.NewService(pool, tokens, sessions, github).WithEmail(codes, mailer)
+	teamSvc := team.NewService(pool, team.NewLinkCodec(cfg.Auth.JWTSecret), team.MailMailer{Sender: mailer, WebAppURL: cfg.WebAppURL})
 	chatSvc := chat.NewService(pool)
 	internal := auth.NewInternalGuard(cfg.Internal.Token)
 	planSvc := actionplan.NewService(pool)
@@ -105,7 +116,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		APIDocs: cfg.APIDocs,
 		Modules: []httpapi.Module{
 			auth.NewHandler(authSvc, cookies, authn),
-			user.NewHandler(pool, cfg.Features, authn),
+			user.NewHandler(pool, cfg.Features, authn, user.NewAccounts(pool, codes, mailer)),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,

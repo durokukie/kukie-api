@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"regexp"
+
 	"context"
 	"net/http"
 
@@ -73,9 +75,45 @@ type clearCookiesOutput struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 }
 
+type logInInput struct {
+	Body struct {
+		_        struct{} `json:"-" additionalProperties:"true"`
+		Email    string   `json:"email"`
+		Password string   `json:"password"`
+	}
+}
+
+type emailInput struct {
+	Body struct {
+		_     struct{} `json:"-" additionalProperties:"true"`
+		Email string   `json:"email"`
+	}
+}
+
+type resetPasswordInput struct {
+	Body struct {
+		_                struct{} `json:"-" additionalProperties:"true"`
+		Email            string   `json:"email"`
+		VerificationCode string   `json:"verificationCode"`
+		NewPassword      string   `json:"newPassword"`
+	}
+}
+
+// PasswordPattern 은 Kotlin @Pattern(regexp = "^[!-~]+$") 다: 공백 없는 ASCII 출력 문자만.
+var PasswordPattern = regexp.MustCompile(`^[!-~]+$`)
+
+// PasswordPatternMessage 는 그 @Pattern 의 message 다.
+const PasswordPatternMessage = "비밀번호는 공백 없이 영문, 숫자, 특수문자만 사용할 수 있습니다."
+
 // Register 는 작업 셋을 올린다.
 func (h *Handler) Register(api huma.API) {
 	tags := []string{"auth"}
+	huma.Register(api, huma.Operation{OperationID: "log-in", Method: http.MethodPost, Path: "/auth/login",
+		Summary: "이메일·비밀번호 로그인 (쿠키도 굽는다)", Tags: tags}, h.logIn)
+	huma.Register(api, huma.Operation{OperationID: "send-password-reset-code", Method: http.MethodPost, Path: "/auth/password-reset/code",
+		Summary: "비밀번호 재설정 코드 메일 (가입 여부와 상관없이 204)", Tags: tags, DefaultStatus: http.StatusNoContent}, h.sendPasswordResetCode)
+	huma.Register(api, huma.Operation{OperationID: "reset-password", Method: http.MethodPost, Path: "/auth/password-reset",
+		Summary: "재설정 코드로 비밀번호 바꾸기", Tags: tags, DefaultStatus: http.StatusNoContent}, h.resetPassword)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "oauth-log-in",
@@ -160,4 +198,34 @@ func (h *Handler) logOut(ctx context.Context, _ *struct{}) (*clearCookiesOutput,
 		return nil, err
 	}
 	return &clearCookiesOutput{SetCookie: h.cookies.Clear()}, nil
+}
+
+func (h *Handler) logIn(ctx context.Context, in *logInInput) (*tokenOutput, error) {
+	if err := validate.First(validate.NotBlank(in.Body.Email), validate.NotBlank(in.Body.Password)); err != nil {
+		return nil, err
+	}
+	pair, err := h.svc.LogIn(ctx, in.Body.Email, in.Body.Password)
+	if err != nil {
+		return nil, err
+	}
+	return &tokenOutput{SetCookie: h.cookies.Issue(pair.AccessToken, pair.RefreshToken), Body: TokenBody(pair)}, nil
+}
+
+func (h *Handler) sendPasswordResetCode(ctx context.Context, in *emailInput) (*struct{}, error) {
+	if err := validate.First(validate.NotBlank(in.Body.Email), validate.Email(in.Body.Email)); err != nil {
+		return nil, err
+	}
+	return nil, h.svc.SendPasswordResetCode(ctx, in.Body.Email)
+}
+
+func (h *Handler) resetPassword(ctx context.Context, in *resetPasswordInput) (*struct{}, error) {
+	b := in.Body
+	if err := validate.First(
+		validate.NotBlank(b.Email), validate.Email(b.Email), validate.Size(b.Email, 0, 255),
+		validate.NotBlank(b.VerificationCode), validate.Size(b.VerificationCode, 6, 6),
+		validate.NotBlank(b.NewPassword), validate.Size(b.NewPassword, 8, 72), validate.Matches(b.NewPassword, PasswordPattern, PasswordPatternMessage),
+	); err != nil {
+		return nil, err
+	}
+	return nil, h.svc.ResetPassword(ctx, b.Email, b.VerificationCode, b.NewPassword)
 }

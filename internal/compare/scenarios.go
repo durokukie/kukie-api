@@ -278,6 +278,31 @@ func Scenario() []Step {
 		Step{Name: "팀 지우기", As: "admin", Method: "DELETE", Path: "/teams/{{team}}"},
 		Step{Name: "지운 팀", As: "admin", Method: "GET", Path: "/teams/{{team}}/members"},
 	)
+	// 이메일 계정 (메일을 실제로 보내는 경우는 빼고: 두 서버 모두 SES 자격 증명이 없다)
+	add(
+		Step{Name: "가입한 이메일 인증 코드 409", Method: "POST", Path: "/users/verification-code", Body: `{"email":" ADMIN@example.com "}`},
+		Step{Name: "인증 코드 이메일 모양 아님", Method: "POST", Path: "/users/verification-code", Body: `{"email":"not-an-email"}`},
+		Step{Name: "가입: 틀린 인증 코드", Method: "POST", Path: "/users", Body: `{"name":"새사람","email":"new@example.com","password":"pa55word!","verificationCode":"000000"}`},
+		Step{Name: "가입: 비밀번호 공백", Method: "POST", Path: "/users", Body: `{"name":"새사람","email":"new@example.com","password":"has space1","verificationCode":"123456"}`},
+		Step{Name: "가입: 비밀번호 짧음", Method: "POST", Path: "/users", Body: `{"name":"새사람","email":"new@example.com","password":"short1!","verificationCode":"123456"}`},
+		Step{Name: "가입: 코드 5자리", Method: "POST", Path: "/users", Body: `{"name":"새사람","email":"new@example.com","password":"pa55word!","verificationCode":"12345"}`},
+		Step{Name: "로그인: 없는 이메일", Method: "POST", Path: "/auth/login", Body: `{"email":"nobody@example.com","password":"pa55word!"}`},
+		Step{Name: "로그인: 비밀번호 없는 회원", Method: "POST", Path: "/auth/login", Body: `{"email":"admin@example.com","password":"pa55word!"}`},
+		Step{Name: "재설정 코드: 없는 이메일 204", Method: "POST", Path: "/auth/password-reset/code", Body: `{"email":"nobody@example.com"}`},
+		Step{Name: "재설정: 틀린 코드", Method: "POST", Path: "/auth/password-reset", Body: `{"email":"admin@example.com","verificationCode":"000000","newPassword":"reset123!"}`},
+		Step{Name: "비밀번호 바꾸기: 비밀번호 없는 회원", As: "bob", Method: "PUT", Path: "/users/me/password", Body: `{"currentPassword":"x","newPassword":"newpa55!"}`},
+		Step{Name: "이름 바꾸기", As: "bob", Method: "PUT", Path: "/users/me", Body: `{"name":"밥"}`},
+		Step{Name: "이름 바꾸기: 51자", As: "bob", Method: "PUT", Path: "/users/me", Body: `{"name":"` + strings.Repeat("가", 51) + `"}`},
+		// 두 DB 에 같은 bcrypt 해시(비밀번호 pa55word!)를 넣고 로그인·비밀번호 바꾸기를 본다
+		Step{Name: "carol 비밀번호 넣기", Hook: sql(`update tbl_user set password = '$2a$10$eP26QWbR0KfaeS6QJ2j7uOGyw9IHm/EFVdSkiKm9cB79ujPFy3P/q' where id = '` + CarolID + `'`)},
+		Step{Name: "로그인 (이메일)", Method: "POST", Path: "/auth/login", Body: `{"email":" Carol@example.com","password":"pa55word!"}`},
+		Step{Name: "로그인: 틀린 비밀번호", Method: "POST", Path: "/auth/login", Body: `{"email":"carol@example.com","password":"wrong-pass"}`},
+		Step{Name: "비밀번호 바꾸기: 현재 틀림", As: "carol", Method: "PUT", Path: "/users/me/password", Body: `{"currentPassword":"wrong","newPassword":"newpa55!"}`},
+		Step{Name: "비밀번호 바꾸기: 같음", As: "carol", Method: "PUT", Path: "/users/me/password", Body: `{"currentPassword":"pa55word!","newPassword":"pa55word!"}`},
+		Step{Name: "비밀번호 바꾸기", As: "carol", Method: "PUT", Path: "/users/me/password", Body: `{"currentPassword":"pa55word!","newPassword":"newpa55!"}`},
+		Step{Name: "새 비밀번호로 로그인", Method: "POST", Path: "/auth/login", Body: `{"email":"carol@example.com","password":"newpa55!"}`},
+	)
+
 	// Kukie LLM 설정 (Redis llm:model). 보고서가 이 값을 읽으므로 마지막에 두고 되돌려 끝낸다
 	add(
 		Step{Name: "LLM 설정 보기", As: "agent", Method: "GET", Path: "/internal/llm-model"},

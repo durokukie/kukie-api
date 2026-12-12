@@ -324,6 +324,23 @@ components:
     CreateInputBody:
       additionalProperties: true
       properties:
+        email:
+          type: string
+        name:
+          type: string
+        password:
+          type: string
+        verificationCode:
+          type: string
+      required:
+        - name
+        - email
+        - password
+        - verificationCode
+      type: object
+    CreateInputBody1:
+      additionalProperties: true
+      properties:
         payload:
           description: JSON 객체. intent·args·command·target·expected_effects … (모양은 에이전트가 정한다)
         requestHash:
@@ -562,6 +579,22 @@ components:
             - "null"
       required:
         - egressCidrs
+      type: object
+    EmailInputBody:
+      additionalProperties: true
+      properties:
+        email:
+          type: string
+      required:
+        - email
+      type: object
+    EmailInputBody1:
+      additionalProperties: true
+      properties:
+        email:
+          type: string
+      required:
+        - email
       type: object
     Error:
       additionalProperties: false
@@ -827,6 +860,17 @@ components:
       required:
         - keys
       type: object
+    LogInInputBody:
+      additionalProperties: true
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+      required:
+        - email
+        - password
+      type: object
     MessageBody:
       additionalProperties: true
       properties:
@@ -945,6 +989,17 @@ components:
           type: integer
       required:
         - interrupted
+      type: object
+    PasswordInputBody:
+      additionalProperties: true
+      properties:
+        currentPassword:
+          type: string
+        newPassword:
+          type: string
+      required:
+        - currentPassword
+        - newPassword
       type: object
     PlanResponse:
       additionalProperties: false
@@ -1170,6 +1225,20 @@ components:
         - day
         - time
         - timeZone
+      type: object
+    ResetPasswordInputBody:
+      additionalProperties: true
+      properties:
+        email:
+          type: string
+        newPassword:
+          type: string
+        verificationCode:
+          type: string
+      required:
+        - email
+        - verificationCode
+        - newPassword
       type: object
     Response:
       additionalProperties: false
@@ -1965,6 +2034,14 @@ components:
     UpdateInputBody:
       additionalProperties: true
       properties:
+        name:
+          type: string
+      required:
+        - name
+      type: object
+    UpdateInputBody1:
+      additionalProperties: true
+      properties:
         context:
           description: kubeconfig 에서 고를 context. 없으면 current-context
           type: string
@@ -1978,7 +2055,7 @@ components:
           description: 63자 이하
           type: string
       type: object
-    UpdateInputBody1:
+    UpdateInputBody2:
       additionalProperties: true
       properties:
         baseUrl:
@@ -1993,7 +2070,7 @@ components:
       required:
         - provider
       type: object
-    UpdateInputBody2:
+    UpdateInputBody3:
       additionalProperties: true
       properties:
         content:
@@ -2587,6 +2664,35 @@ paths:
       summary: 쿠버네티스 readiness probe (종료 중이면 503)
       tags:
         - actuator
+  /auth/login:
+    post:
+      operationId: log-in
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogInInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenBody"
+          description: OK
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 이메일·비밀번호 로그인 (쿠키도 굽는다)
+      tags:
+        - auth
   /auth/logout:
     delete:
       operationId: log-out
@@ -2646,6 +2752,48 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: 소셜 로그인 (처음이면 가입). 토큰을 본문과 httpOnly 쿠키로 함께 준다
+      tags:
+        - auth
+  /auth/password-reset:
+    post:
+      operationId: reset-password
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 재설정 코드로 비밀번호 바꾸기
+      tags:
+        - auth
+  /auth/password-reset/code:
+    post:
+      operationId: send-password-reset-code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 비밀번호 재설정 코드 메일 (가입 여부와 상관없이 204)
       tags:
         - auth
   /auth/refresh:
@@ -2834,7 +2982,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateInputBody"
+              $ref: "#/components/schemas/UpdateInputBody1"
         required: true
       responses:
         "200":
@@ -3819,7 +3967,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateInputBody1"
+              $ref: "#/components/schemas/UpdateInputBody2"
         required: true
       responses:
         "200":
@@ -4300,7 +4448,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateInputBody"
+              $ref: "#/components/schemas/CreateInputBody1"
         required: true
       responses:
         "200":
@@ -4479,7 +4627,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateInputBody2"
+              $ref: "#/components/schemas/UpdateInputBody3"
         required: true
       responses:
         "200":
@@ -5035,6 +5183,27 @@ paths:
       summary: 주간 보고서 일정 (관리자)
       tags:
         - team
+  /users:
+    post:
+      operationId: create-user
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInputBody"
+        required: true
+      responses:
+        "201":
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 이메일로 가입 (인증 코드 필요)
+      tags:
+        - user
   /users/me:
     get:
       operationId: get-me
@@ -5055,6 +5224,78 @@ paths:
         - bearer: []
         - cookie: []
       summary: 로그인한 회원. 에이전트도 이것으로 토큰을 확인한다
+      tags:
+        - user
+    put:
+      operationId: update-me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 이름 바꾸기
+      tags:
+        - user
+  /users/me/password:
+    put:
+      operationId: change-password
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 비밀번호 바꾸기
+      tags:
+        - user
+  /users/verification-code:
+    post:
+      operationId: send-verification-code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailInputBody1"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: 가입 인증 코드 메일
       tags:
         - user
 servers:

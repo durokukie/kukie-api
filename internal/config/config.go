@@ -44,6 +44,11 @@ type Config struct {
 	// ReportScheduler 가 true 면 매분 주간 보고서 회차·멈춘 보고서를 본다 (REPORT_SCHEDULER_ENABLED, 기본 true. Kotlin report.scheduler-enabled).
 	ReportScheduler bool
 
+	// MailSender 는 메일을 보내는 곳이다 (MAIL_SENDER: ses(기본, Kotlin 과 같다) 또는 log(보내지 않고 로그만, 로컬·시험)).
+	MailSender string
+	// MailFrom 은 보내는 주소다 (AWS_SES_FROM, 기본 "Kukie <noreply@durokukie.com>", Kotlin aws.ses.from).
+	MailFrom string
+
 	// WebAppURL 은 웹 앱 주소다 (WEB_APP_URL. Kotlin 은 프로필 YAML 의 web-app.url). 끝의 / 는 뗀다.
 	WebAppURL string
 }
@@ -247,6 +252,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	// web-app.url 은 Kotlin 프로필 YAML 에 있다(prod https://durokukie.com, dev https://dev.durokukie.com, local http://localhost:5173)
 	webApp := strings.TrimRight(env("WEB_APP_URL", "http://localhost:5173"), "/")
 	cfg.WebAppURL = webApp
+	cfg.MailSender = env("MAIL_SENDER", "ses")
+	if cfg.MailSender != "ses" && cfg.MailSender != "log" {
+		errs = append(errs, fmt.Errorf("MAIL_SENDER 는 ses 또는 log 입니다: %q", cfg.MailSender))
+	}
+	cfg.MailFrom = env("AWS_SES_FROM", "Kukie <noreply@durokukie.com>")
 	if cfg.ReportScheduler, err = strconv.ParseBool(env("REPORT_SCHEDULER_ENABLED", "true")); err != nil {
 		errs = append(errs, fmt.Errorf("REPORT_SCHEDULER_ENABLED: %w", err))
 	}

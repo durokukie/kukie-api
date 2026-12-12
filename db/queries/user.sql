@@ -28,3 +28,12 @@ returning *;
 
 -- name: GetUsersByIDs :many
 select * from tbl_user where id = any(sqlc.arg(ids)::uuid[]);
+
+-- name: ExistsUserByEmail :one
+select exists(select 1 from tbl_user where email = $1);
+
+-- name: UpdateUserName :one
+update tbl_user set name = $2, updated_at = $3 where id = $1 returning *;
+
+-- name: UpdateUserPassword :exec
+update tbl_user set password = $2, updated_at = $3 where id = $1;

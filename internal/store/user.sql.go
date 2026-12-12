@@ -56,6 +56,17 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (TblUser
 	return i, err
 }
 
+const existsUserByEmail = `-- name: ExistsUserByEmail :one
+select exists(select 1 from tbl_user where email = $1)
+`
+
+func (q *Queries) ExistsUserByEmail(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRow(ctx, existsUserByEmail, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const existsUserByGitHubID = `-- name: ExistsUserByGitHubID :one
 select exists(select 1 from tbl_user where github_id = $1)
 `
@@ -210,4 +221,47 @@ func (q *Queries) UpdateUserGitHubProfile(ctx context.Context, arg UpdateUserGit
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const updateUserName = `-- name: UpdateUserName :one
+update tbl_user set name = $2, updated_at = $3 where id = $1 returning id, name, email, password, created_at, updated_at, avatar_url, github_id, github_login, deleted_at
+`
+
+type UpdateUserNameParams struct {
+	ID        uuid.UUID
+	Name      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (TblUser, error) {
+	row := q.db.QueryRow(ctx, updateUserName, arg.ID, arg.Name, arg.UpdatedAt)
+	var i TblUser
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Password,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.GithubID,
+		&i.GithubLogin,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const updateUserPassword = `-- name: UpdateUserPassword :exec
+update tbl_user set password = $2, updated_at = $3 where id = $1
+`
+
+type UpdateUserPasswordParams struct {
+	ID        uuid.UUID
+	Password  *string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
+	_, err := q.db.Exec(ctx, updateUserPassword, arg.ID, arg.Password, arg.UpdatedAt)
+	return err
 }

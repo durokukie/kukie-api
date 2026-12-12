@@ -1,0 +1,59 @@
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td class="pad"
+        style="padding:44px 40px 0 40px; font-family:'Apple SD Gothic Neo','Malgun Gothic',Helvetica,Arial,sans-serif;">
+      <div class="t1"
+           style="font-size:26px; line-height:34px; mso-line-height-rule:exactly; font-weight:bold; color:#1c1c1a; letter-spacing:-0.4px;">{{.TeamName}} 팀에 초대받았습니다
+      </div>
+      <div class="t2"
+           style="padding-top:12px; font-size:15px; line-height:24px; mso-line-height-rule:exactly; color:#5f5e59;">
+        {{.InviterName}}님이 회원님을 {{.TeamName}} 팀에 초대했습니다.<br>
+        아래 버튼을 누른 뒤 {{.Email}} {{if .Registered}}계정으로 로그인{{else}}주소로 가입{{end}}하면 초대가 수락됩니다.
+      </div>
+    </td>
+  </tr>
+
+  <!-- Button -->
+  <tr>
+    <td class="pad" style="padding:28px 40px 0 40px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="btn" style="background-color:#1c1c1a; border-radius:10px;">
+            <a href="{{.AcceptURL}}" target="_blank"
+               style="display:inline-block; padding:14px 28px; font-family:'Apple SD Gothic Neo','Malgun Gothic',Helvetica,Arial,sans-serif; font-size:15px; line-height:20px; mso-line-height-rule:exactly; font-weight:bold; color:#fbfbf9; text-decoration:none;">초대 수락하기</a>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+  <tr>
+    <td class="pad t2"
+        style="padding:16px 40px 0 40px; font-family:'Apple SD Gothic Neo','Malgun Gothic',Helvetica,Arial,sans-serif; font-size:14px; line-height:22px; mso-line-height-rule:exactly; color:#5f5e59;">
+      이 초대는 <span class="t1" style="color:#1c1c1a; font-weight:bold;">{{.ExpirationDays}}일</span> 후 만료됩니다.
+    </td>
+  </tr>
+
+  <!-- Divider -->
+  <tr>
+    <td class="pad" style="padding:32px 40px 0 40px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="rule" style="border-top:1px solid #e4e2db; font-size:0; line-height:0;">&nbsp;</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+
+  <!-- Security note -->
+  <tr>
+    <td class="pad t2"
+        style="padding:20px 40px 44px 40px; font-family:'Apple SD Gothic Neo','Malgun Gothic',Helvetica,Arial,sans-serif; font-size:13px; line-height:21px; mso-line-height-rule:exactly; color:#5f5e59;">
+      버튼이 열리지 않으면 아래 주소를 브라우저에 붙여 넣어 주세요.<br>
+      <a class="t1" href="{{.AcceptURL}}" target="_blank"
+         style="color:#1c1c1a; word-break:break-all;">{{.AcceptURL}}</a><br><br>
+      이 메일은 kukie 팀 초대에 따라 발송된 자동 메일입니다.<br>
+      초대받을 이유가 없다면 무시하셔도 됩니다.
+    </td>
+  </tr>
+</table>
