@@ -129,6 +129,13 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 17회차 — 2026-12-12, PR #39 (GPU 노드 그룹·사전 검사·모델 후보)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48972417705) (Kotlin `develop` 7ad9171). **같음 401, 알고 받아들인 차이 1(계획서 YAML 따옴표), 다름 0.**
+
+- 첫 실행에서 `PUT …/node-groups/bad.name` 만 달랐다: Kotlin(Spring MVC)은 경로 끝에 안전하지 않은 확장자(`.name`)가 있으면 RFD 막기로 `Content-Disposition: inline;filename=f.txt` 를 붙인다. Go 에 같은 미들웨어(`internal/httpapi/rfd.go`)를 넣어 모든 경로에 같게 붙인다.
+- 같았던 것: 노드 그룹 조회·수 바꾸기 검사와 가짜 EKS 가 받은 `UpdateNodegroupConfig`, 사전 검사 Job 본문과 Pod 상태별 결과, 즐겨찾기, 같은 가짜 허깅페이스로 한 후보 갱신 응답과 저장 행.
+
 ### 16회차 — 2026-12-12, PR #41 (호스팅: 앱 상세·AI 분석·에이전트 배포)
 
 - 실행: [48972994136](https://github.com/durokukie/kukie-api/actions/runs/48972994136). 같음 461 · 알고 받아들인 차이 1 · **다름 0** (첫 실행). 옮긴 경로 140 / 185, 호스팅 25 개 모두.
