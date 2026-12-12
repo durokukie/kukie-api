@@ -35,7 +35,11 @@ var (
 	handoffCode = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	// 호스팅 에이전트 키, 팀 DB 내보내기 id (시각-8자리 16진수)
 	agentKey = regexp.MustCompile(`hk_[A-Za-z0-9_-]{43}`)
-	exportID = regexp.MustCompile(`\d{8}T\d{6}Z-[0-9a-f]{8}\b`)
+	// 서빙 API 키 kk_… 와 그 앞 12자(prefix), 커넥터 자격·키의 SHA-256 16진수
+	servingKey       = regexp.MustCompile(`kk_[A-Za-z0-9_-]{43}`)
+	servingKeyPrefix = regexp.MustCompile(`^kk_[A-Za-z0-9_-]{9}$`)
+	hexSHA256        = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
+	exportID         = regexp.MustCompile(`\d{8}T\d{6}Z-[0-9a-f]{8}\b`)
 	// S3 미리 서명한 주소. 서명·시각·자격 증명과 SDK 가 붙이는 칸(x-id, 체크섬)은 매번·SDK 마다 달라 빼고, 남은 칸을 이름순으로 둔다
 	presignedURL = regexp.MustCompile(`([^\s"?]+)\?([^\s"]*X-Amz-Signature=[^\s"]*)`)
 )
@@ -108,6 +112,9 @@ func (n *Normalizer) String(s string) string {
 	s = presignedURL.ReplaceAllStringFunc(s, presignedQuery)
 	s = jwtPattern.ReplaceAllString(s, "<jwt>")
 	s = agentKey.ReplaceAllString(s, "<agent-key>")
+	s = servingKey.ReplaceAllString(s, "<serving-key>")
+	s = servingKeyPrefix.ReplaceAllString(s, "<serving-key-prefix>")
+	s = hexSHA256.ReplaceAllString(s, "<sha256>")
 	s = exportID.ReplaceAllString(s, "<export-id>")
 	s = uuidPattern.ReplaceAllStringFunc(s, n.id)
 	for _, p := range timePatterns {
@@ -133,7 +140,8 @@ func (n *Normalizer) Value(v any) any {
 		sort.Strings(keys)
 		out := make(map[string]any, len(t))
 		for _, k := range keys {
-			out[k] = n.Value(t[k])
+			// 키도 바꾼다 (게이트웨이 키 목록의 clusterModels 처럼 id 가 키인 객체)
+			out[n.String(k)] = n.Value(t[k])
 		}
 		return out
 	case []any:

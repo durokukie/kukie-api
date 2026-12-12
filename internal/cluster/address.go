@@ -172,3 +172,9 @@ func blocked(a netip.Addr) bool {
 	}
 	return false
 }
+
+// Blocked 는 Kotlin BlockedAddresses.contains 다 (서빙 카운터 주소도 이 목록으로 막는다).
+func Blocked(a netip.Addr) bool { return blocked(a) }
+
+// LegacyIPv4 는 JDK 가 glibc 와 다르게 읽는 옛 IPv4 표기(127.1, 0177.0.0.1 등)를 직접 읽는다 (Kotlin SystemHostResolver.legacyIpv4).
+func LegacyIPv4(host string) (netip.Addr, bool) { return legacyIPv4(host) }

@@ -32,6 +32,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/platform/redis"
 	"github.com/durokukie/kukie-api/internal/report"
 	"github.com/durokukie/kukie-api/internal/report/outline"
+	"github.com/durokukie/kukie-api/internal/serving"
 	"github.com/durokukie/kukie-api/internal/store"
 	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
@@ -57,6 +58,8 @@ type App struct {
 	ReportScheduler *report.Scheduler
 	// GPU 는 EKS GPU 노드 그룹·사전 검사다 (시험에서 감사 로그를 본다).
 	GPU *cluster.GPUService
+	// Serving 은 서빙이다. main 이 매시 사용량 정리를 띄운다.
+	Serving *serving.Service
 }
 
 // New 는 의존성을 손으로 이어 붙인다(수동 의존성 주입). 화살표를 따라가면 무엇이 어디로 가는지 다 보인다.
@@ -180,6 +183,12 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	withdrawal := user.NewWithdrawal(pool, sessions)
 	withdrawal.AfterCommit = hostingSvc.Withdrawn
 
+	sv := cfg.Serving
+	servingSvc := serving.NewService(pool, cipher, serving.Settings{AllowedHosts: sv.AllowedHosts, MaxConnections: sv.MaxConnections,
+		MaxConnectionsPerKey: sv.MaxConnectionsPerKey, ConnectSeconds: sv.ConnectSeconds, IdleSeconds: sv.IdleSeconds, TotalSeconds: sv.TotalSeconds,
+		PublicAPIBaseURL: sv.PublicAPIBaseURL, CredentialLifetime: sv.CredentialLifetime, CredentialOverlap: sv.CredentialOverlap,
+		RenewMinInterval: sv.RenewMinInterval}, logger)
+
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
 	e, api := httpapi.New(httpapi.Deps{
 		Logger:  logger,
@@ -210,8 +219,11 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			gitops.NewReposHandler(gitopsSvc, authn, internal),
 			report.NewHandler(report.NewService(pool, rdb.Client, reports), authn),
 			hosting.NewHandler(hostingSvc, authn),
+			serving.NewHandler(servingSvc, authn),
+			// 게이트웨이 토큰으로 만든 가드다. 에이전트 토큰으로는 열리지 않는다 (Kotlin @GatewayApi)
+			serving.NewGatewayHandler(servingSvc, auth.NewInternalGuard(cfg.Internal.GatewayToken)),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer, OCI: ociGateway, EKS: eksTokens, Hosting: hostingSvc,
-		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger), GPU: gpuSvc}, nil
+		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger), GPU: gpuSvc, Serving: servingSvc}, nil
 }

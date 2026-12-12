@@ -139,6 +139,11 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 		req.Header.Set("Authorization", "Bearer "+t.Vars[v])
 		user = ""
 	}
+	// "gateway" 는 서빙 게이트웨이 토큰만
+	if user == "gateway" {
+		req.Header.Set("X-Kukie-Internal-Token", GatewayToken)
+		user = ""
+	}
 	if rest, ok := strings.CutPrefix(user, "agent"); ok {
 		req.Header.Set("X-Kukie-Internal-Token", InternalToken)
 		user = strings.TrimPrefix(rest, ":")
