@@ -1,12 +1,15 @@
 package testsupport
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,8 +34,210 @@ type FakeKubernetes struct {
 	jobs          map[string]map[string]any
 	jobConditions map[string][]any
 	pods          map[string]map[string]any
-	// gpuStatus 가 0 이 아니면 Job·Pod 요청에 이 상태 코드만 준다 (권한 없음·고장 흉내).
+	// gpuStatus 가 0 이 아니면 Job·Pod·ServedModel 요청에 이 상태 코드만 준다 (권한 없음·고장 흉내).
 	gpuStatus int
+	// servedModels 는 이름 → ServedModel 객체 (llm namespace), servedModelWrites 는 받은 만들기·지우기·패치 ("POST {본문}", "DELETE 이름", "PATCH 이름 {본문}").
+	servedModels      map[string]map[string]any
+	servedModelWrites []string
+	// patchConflicts 만큼 PATCH 에 409 를 주고, 줄 때마다 afterConflict 를 그 객체에 부른다 (그사이 오븐이 바꾼 흉내).
+	patchConflicts int
+	afterConflict  func(obj map[string]any)
+	// chat 은 모델 대화 프록시(…/services/<이름>:http/proxy/v1/chat/completions)의 답이다. 없으면 404.
+	chat      http.HandlerFunc
+	chatCalls []FakeChatCall
+}
+
+// FakeChatCall 은 모델 대화 프록시가 받은 요청이다.
+type FakeChatCall struct {
+	Path, Authorization string
+	Body                []byte
+}
+
+// ServedModel 은 Ready 인 ServedModel 객체를 만든다 (Kotlin FakeEksAccessGateway.READY_MODEL: resourceVersion 7).
+func ServedModel(name, model, phase string) map[string]any {
+	status := map[string]any{}
+	if phase != "" {
+		status["phase"] = phase
+	}
+	return map[string]any{"apiVersion": "serving.kukie.io/v1alpha1", "kind": "ServedModel",
+		"metadata": map[string]any{"name": name, "namespace": "llm", "resourceVersion": "7"},
+		"spec":     map[string]any{"source": map[string]any{"huggingface": model}}, "status": status}
+}
+
+// SetServedModel 은 ServedModel 을 둔다. obj 가 nil 이면 지운다.
+func (f *FakeKubernetes) SetServedModel(name string, obj map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.servedModels == nil {
+		f.servedModels = map[string]map[string]any{}
+	}
+	if obj == nil {
+		delete(f.servedModels, name)
+		return
+	}
+	f.servedModels[name] = obj
+}
+
+// GetServedModel 은 지금 ServedModel 객체다.
+func (f *FakeKubernetes) GetServedModel(name string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.servedModels[name]
+}
+
+// TakeServedModelWrites 는 받은 쓰기를 주고 비운다.
+func (f *FakeKubernetes) TakeServedModelWrites() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.servedModelWrites
+	f.servedModelWrites = nil
+	return out
+}
+
+// SetPatchConflicts 는 다음 PATCH n 번에 409 를 주고 그때마다 after 를 부른다.
+func (f *FakeKubernetes) SetPatchConflicts(n int, after func(obj map[string]any)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.patchConflicts, f.afterConflict = n, after
+}
+
+// SetChat 은 모델 대화 프록시의 답을 정한다.
+func (f *FakeKubernetes) SetChat(h http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.chat = h
+}
+
+// ChatCalls 는 모델 대화 프록시가 받은 요청이다.
+func (f *FakeKubernetes) ChatCalls() []FakeChatCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]FakeChatCall{}, f.chatCalls...)
+}
+
+const servedModelsPrefix = "/apis/serving.kukie.io/v1alpha1/namespaces/llm/servedmodels"
+
+// servedModel 은 ServedModel CRD 와 모델 대화 프록시 요청이면 답하고 true 다.
+func (f *FakeKubernetes) servedModel(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	isChat := strings.HasPrefix(path, "/api/v1/namespaces/llm/services/") && strings.HasSuffix(path, ":http/proxy/v1/chat/completions")
+	if !strings.HasPrefix(path, servedModelsPrefix) && !isChat {
+		return false
+	}
+	raw, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	if isChat {
+		f.chatCalls = append(f.chatCalls, FakeChatCall{Path: path, Authorization: r.Header.Get("Authorization"), Body: raw})
+		chat := f.chat
+		f.mu.Unlock()
+		if chat == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return true
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		chat(w, r)
+		return true
+	}
+	defer f.mu.Unlock()
+	if f.gpuStatus != 0 {
+		w.WriteHeader(f.gpuStatus)
+		return true
+	}
+	if f.servedModels == nil {
+		f.servedModels = map[string]map[string]any{}
+	}
+	write := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	name := strings.TrimPrefix(strings.TrimPrefix(path, servedModelsPrefix), "/")
+	notFound := func() {
+		write(http.StatusNotFound, map[string]any{"kind": "Status", "code": 404, "reason": "NotFound"})
+	}
+	switch {
+	case name == "" && r.Method == http.MethodGet:
+		items := []any{}
+		for _, m := range f.servedModels {
+			items = append(items, m)
+		}
+		if r.URL.Query().Get("limit") == "1" && len(items) > 1 {
+			items = items[:1]
+		}
+		write(http.StatusOK, map[string]any{"kind": "ServedModelList", "items": items})
+	case name == "" && r.Method == http.MethodPost:
+		var obj map[string]any
+		if json.Unmarshal(raw, &obj) != nil {
+			write(http.StatusBadRequest, map[string]any{"kind": "Status", "code": 400})
+			return true
+		}
+		n, _ := obj["metadata"].(map[string]any)["name"].(string)
+		if _, ok := f.servedModels[n]; ok {
+			write(http.StatusConflict, map[string]any{"kind": "Status", "code": 409, "reason": "AlreadyExists"})
+			return true
+		}
+		f.servedModelWrites = append(f.servedModelWrites, "POST "+string(raw))
+		obj["metadata"].(map[string]any)["resourceVersion"] = "1"
+		obj["status"] = map[string]any{"phase": "Pending"}
+		f.servedModels[n] = obj
+		write(http.StatusCreated, obj)
+	case r.Method == http.MethodGet:
+		obj, ok := f.servedModels[name]
+		if !ok {
+			notFound()
+			return true
+		}
+		write(http.StatusOK, obj)
+	case r.Method == http.MethodDelete:
+		if _, ok := f.servedModels[name]; !ok {
+			notFound()
+			return true
+		}
+		f.servedModelWrites = append(f.servedModelWrites, "DELETE "+name)
+		delete(f.servedModels, name)
+		write(http.StatusOK, map[string]any{"kind": "Status", "status": "Success"})
+	case r.Method == http.MethodPatch && r.Header.Get("Content-Type") == "application/merge-patch+json":
+		obj, ok := f.servedModels[name]
+		if !ok {
+			notFound()
+			return true
+		}
+		if f.patchConflicts > 0 {
+			f.patchConflicts--
+			if f.afterConflict != nil {
+				f.afterConflict(obj)
+			}
+			write(http.StatusConflict, map[string]any{"kind": "Status", "code": 409, "reason": "Conflict"})
+			return true
+		}
+		var patch struct {
+			Metadata struct {
+				ResourceVersion string            `json:"resourceVersion"`
+				Annotations     map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		}
+		_ = json.Unmarshal(raw, &patch)
+		meta := obj["metadata"].(map[string]any)
+		if patch.Metadata.ResourceVersion != meta["resourceVersion"] {
+			write(http.StatusConflict, map[string]any{"kind": "Status", "code": 409, "reason": "Conflict"})
+			return true
+		}
+		f.servedModelWrites = append(f.servedModelWrites, "PATCH "+name+" "+string(raw))
+		annotations, _ := meta["annotations"].(map[string]any)
+		if annotations == nil {
+			annotations = map[string]any{}
+		}
+		for k, v := range patch.Metadata.Annotations {
+			annotations[k] = v
+		}
+		meta["annotations"] = annotations
+		rv, _ := strconv.Atoi(meta["resourceVersion"].(string))
+		meta["resourceVersion"] = strconv.Itoa(rv + 1)
+		write(http.StatusOK, obj)
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+	return true
 }
 
 // Jobs 는 받은 Job 본문들이다 (이름 → 본문).
@@ -91,6 +296,7 @@ func (f *FakeKubernetes) ResetGPU() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.jobs, f.jobConditions, f.pods, f.gpuStatus = nil, nil, nil, 0
+	f.servedModels, f.servedModelWrites, f.patchConflicts, f.afterConflict, f.chat, f.chatCalls = nil, nil, 0, nil, nil, nil
 }
 
 // gpu 는 사전 검사 Job·Pod 요청이면 답하고 true 다.
@@ -197,7 +403,7 @@ func (f *FakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if f.gpu(w, r) {
+	if f.gpu(w, r) || f.servedModel(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {

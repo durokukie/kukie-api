@@ -2,7 +2,10 @@ package compare
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -471,6 +474,70 @@ func Scenario() []Step {
 		Step{Name: "사전 검사 결과: 팀원", As: "bob", Method: "GET", Path: gpu("/precheck/{{precheck}}")},
 	)
 
+	// 모델 띄우기·연장·측정·대화·중지 (Kotlin GpuClusterController). ServedModel CRD 와 대화 프록시는 서버마다의 가짜 Kubernetes 에 있다.
+	served := func(path string) string { return gpu("/served-models" + path) }
+	model := func(fields string) string { return `{"model":"openai/gpt-oss-20b","storageGi":40` + fields + `}` }
+	add(
+		Step{Name: "모델 시작: 팀원", As: "bob", Method: "POST", Path: served(""), Body: model("")},
+		Step{Name: "모델 시작: kubeconfig 클러스터", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/gpu/served-models", Body: model("")},
+		Step{Name: "모델 시작: 모양 틀린 모델", As: "admin", Method: "POST", Path: served(""), Body: `{"model":"no-slash","storageGi":40}`},
+		Step{Name: "모델 시작: 저장 공간 19", As: "admin", Method: "POST", Path: served(""), Body: `{"model":"openai/gpt-oss-20b","storageGi":19}`},
+		Step{Name: "모델 시작: 저장 공간 501", As: "admin", Method: "POST", Path: served(""), Body: `{"model":"openai/gpt-oss-20b","storageGi":501}`},
+		Step{Name: "모델 시작: storageGi 없음", As: "admin", Method: "POST", Path: served(""), Body: `{"model":"openai/gpt-oss-20b"}`},
+		Step{Name: "모델 시작: gpus 3", As: "admin", Method: "POST", Path: served(""), Body: model(`,"gpus":3`)},
+		Step{Name: "모델 시작: gpus 2.0", As: "admin", Method: "POST", Path: served(""), Body: model(`,"gpus":2.0`)},
+		Step{Name: "모델 시작: gpus 글자", As: "admin", Method: "POST", Path: served(""), Body: model(`,"gpus":"2"`)},
+		Step{Name: "모델 시작", As: "admin", Method: "POST", Path: served(""), Body: model(`,"gpus":null`)},
+		Step{Name: "모델 시작: 이미 있음", As: "admin", Method: "POST", Path: served(""), Body: `{"model":"openai/gpt-oss-120b","storageGi":100,"gpus":4}`},
+		Step{Name: "만든 ServedModel (가짜 Kubernetes)", Inspect: servedWrites},
+		Step{Name: "시작한 모델은 즐겨찾기에", As: "bob", Method: "GET", Path: gpu("/model-favorites")},
+		Step{Name: "대화: 아직 뜨는 중", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[{"role":"user","content":"안녕"}]}`},
+		Step{Name: "연장: 뜨는 중이어도 됨", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/extend"), Body: `{"hours":2}`},
+		Step{Name: "측정: 뜨는 중", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/measure")},
+		Step{Name: "ServedModel 을 Ready 로", Hook: func(_ context.Context, t *Target) error {
+			t.Kube.SetServedModel("gpt-oss-20b", testsupport.ServedModel("gpt-oss-20b", "openai/gpt-oss-20b", "Ready"))
+			t.Kube.SetChat(compareChat)
+			return nil
+		}},
+		Step{Name: "연장: 0시간", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/extend"), Body: `{"hours":0}`},
+		Step{Name: "연장: 5시간", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/extend"), Body: `{"hours":5}`},
+		Step{Name: "연장: 팀원", As: "bob", Method: "POST", Path: served("/gpt-oss-20b/extend"), Body: `{"hours":1}`},
+		Step{Name: "연장: 이름 모양", As: "admin", Method: "POST", Path: served("/Bad_Name/extend"), Body: `{"hours":1}`},
+		Step{Name: "연장: 없는 모델", As: "admin", Method: "POST", Path: served("/gpt-oss-120b/extend"), Body: `{"hours":1}`},
+		Step{Name: "연장", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/extend"), Body: `{"hours":1}`},
+		Step{Name: "측정", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/measure"), Save: map[string]string{"measure": "request"}},
+		Step{Name: "측정: 팀원", As: "bob", Method: "POST", Path: served("/gpt-oss-20b/measure")},
+		Step{Name: "측정: 이름 모양", As: "admin", Method: "POST", Path: served("/a..b/measure")},
+		Step{Name: "연장·측정이 쓴 annotation (가짜 Kubernetes)", Inspect: servedWrites},
+		Step{Name: "대화: 팀원", As: "bob", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[{"role":"user","content":"안녕"}]}`},
+		Step{Name: "대화: 메시지 없음", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[]}`},
+		Step{Name: "대화: role 틀림", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[{"role":"tool","content":"x"}]}`},
+		Step{Name: "대화: content 없음", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[{"role":"user"}]}`},
+		Step{Name: "대화: 최대 토큰 2049", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[{"role":"user","content":"x"}],"maxTokens":2049}`},
+		Step{Name: "대화: 온도 2.1", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"), Body: `{"messages":[{"role":"user","content":"x"}],"temperature":2.1}`},
+		Step{Name: "대화: 1MiB 넘음", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"),
+			Body: `{"messages":[{"role":"user","content":"` + strings.Repeat("가", 1024*1024/3+1) + `"}]}`},
+		Step{Name: "대화: 이름 모양", As: "admin", Method: "POST", Path: served("/Bad_Name/chat"), Body: `{"messages":[{"role":"user","content":"안녕"}]}`},
+		Step{Name: "대화 (SSE, 숫자 빼고)", As: "admin", Method: "POST", Path: served("/gpt-oss-20b/chat"),
+			Body: `{"messages":[{"role":"system","content":"짧게 <답>"},{"role":"user","content":"안녕 & 반가워"}],"maxTokens":64,"temperature":0.5}`, Digits: true},
+		Step{Name: "모델이 받은 대화 요청 (가짜 Kubernetes)", Inspect: func(t *Target) any {
+			calls := t.Kube.ChatCalls()
+			out := []any{}
+			for _, c := range calls {
+				var body any
+				_ = json.Unmarshal(c.Body, &body)
+				out = append(out, map[string]any{"path": c.Path, "body": body, "eksToken": strings.HasPrefix(c.Authorization, "Bearer k8s-aws-v1.")})
+			}
+			return out
+		}},
+		Step{Name: "모델 중지: 팀원", As: "bob", Method: "DELETE", Path: served("/gpt-oss-20b")},
+		Step{Name: "모델 중지: 이름 모양", As: "admin", Method: "DELETE", Path: served("/Upper")},
+		Step{Name: "모델 중지", As: "admin", Method: "DELETE", Path: served("/gpt-oss-20b")},
+		Step{Name: "모델 중지: 이미 없음", As: "admin", Method: "DELETE", Path: served("/gpt-oss-20b")},
+		Step{Name: "모델 중지: kubeconfig 클러스터", As: "admin", Method: "DELETE", Path: "/clusters/{{cluster}}/gpu/served-models/gpt-oss-20b"},
+		Step{Name: "중지한 ServedModel (가짜 Kubernetes)", Inspect: servedWrites},
+	)
+
 	// 모델 즐겨찾기·후보 (Kotlin ModelFavoriteController·ModelCandidateController). 두 서버가 같은 가짜 허깅페이스를 부른다.
 	favorites := gpu("/model-favorites")
 	add(
@@ -854,5 +921,34 @@ func dbRows(query string) func(t *Target) any {
 			out = append(out, row)
 		}
 		return out
+	}
+}
+
+// servedWrites 는 이 서버의 가짜 Kubernetes 가 받은 ServedModel 쓰기다 (본문은 JSON 으로 풀어 칸 순서와 상관없이 비교한다).
+func servedWrites(t *Target) any {
+	out := []any{}
+	for _, w := range t.Kube.TakeServedModelWrites() {
+		verb, rest, _ := strings.Cut(w, " ")
+		if i := strings.Index(rest, "{"); i >= 0 {
+			var body any
+			_ = json.Unmarshal([]byte(rest[i:]), &body)
+			out = append(out, []any{verb, strings.TrimSpace(rest[:i]), body})
+		} else {
+			out = append(out, []any{verb, rest})
+		}
+	}
+	return out
+}
+
+// compareChat 은 가짜 모델의 답이다: 끝난 이유가 붙은 답 한 조각, 사용량, [DONE]. 조각이 하나라 tokensPerSecond 는 null 이다.
+func compareChat(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	for _, data := range []string{
+		`{"choices":[{"delta":{"content":"안녕하세요 <b>&</b>"},"finish_reason":"stop"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}`,
+		"[DONE]",
+	} {
+		_, _ = io.WriteString(w, "data: "+data+"\n\n")
 	}
 }

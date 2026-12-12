@@ -163,9 +163,12 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	awsSvc := cluster.NewAWSService(pool, logger, cipher, addresses, eksTokens, issuer, rdb.Client, cluster.AWSSettings{
 		StackName: awsCfg.StackName, ConsoleRegion: awsCfg.ConsoleRegion, Regions: awsCfg.Regions, WebAppURL: cfg.WebAppURL})
 	// GPU 화면: EKS 노드 그룹·사전 검사는 고객 역할로, 모델 후보는 허깅페이스에서 (Kotlin GpuClusterController·ModelCandidateController)
-	gpuSvc := cluster.NewGPUService(pool, cipher, eksTokens, cluster.GPUSettings{PrecheckImage: cfg.Cluster.GPU.PrecheckImage, WebAppURL: cfg.WebAppURL}, logger)
 	catalog := modelcatalog.NewService(pool, rdb.Client, modelcatalog.NewRestHuggingFace(cfg.HuggingFace.APIURL, cfg.HuggingFace.Token, logger),
 		modelcatalog.Settings{RefreshCooldown: cfg.HuggingFace.RefreshCooldown, RefreshLockTimeout: cfg.HuggingFace.RefreshLockTimeout}, logger)
+	gpu := cfg.Cluster.GPU
+	gpuSvc := cluster.NewGPUService(pool, cipher, eksTokens, cluster.GPUSettings{PrecheckImage: gpu.PrecheckImage, WebAppURL: cfg.WebAppURL,
+		EngineImage: gpu.EngineImage, EngineArgs: gpu.EngineArgs, ChatTimeout: gpu.ChatTimeout, ChatHeartbeat: gpu.ChatHeartbeat,
+		ChatMaxStreams: gpu.ChatMaxStreams}, logger).WithRedis(rdb.Client).WithFavorites(catalog)
 	reports := report.NewGenerator(pool, outline.New(outline.Config{
 		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
 		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},

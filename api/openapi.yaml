@@ -200,6 +200,39 @@ components:
         - generatedAt
         - candidates
       type: object
+    ChatInputBody:
+      additionalProperties: true
+      properties:
+        maxTokens:
+          description: 1~2048 (기본 512)
+          format: int64
+          type: integer
+        messages:
+          description: 1~200개
+          items:
+            $ref: "#/components/schemas/ChatMessageBody"
+          type:
+            - array
+            - "null"
+        temperature:
+          description: 0~2
+          format: double
+          type: number
+      required:
+        - messages
+      type: object
+    ChatMessageBody:
+      additionalProperties: true
+      properties:
+        content:
+          type: string
+        role:
+          description: system, user, assistant
+          type: string
+      required:
+        - role
+        - content
+      type: object
     ClusterResponse:
       additionalProperties: false
       properties:
@@ -669,6 +702,24 @@ components:
         - requestHash
         - payload
       type: object
+    CreateServedModelInputBody:
+      additionalProperties: true
+      properties:
+        gpus:
+          description: GPU 장수 1, 2, 4, 8 (null 이나 없으면 1)
+          examples:
+            - 1
+        model:
+          description: 허깅페이스 org/name
+          type: string
+        storageGi:
+          description: 모델 저장 공간 Gi (20~500)
+          format: int32
+          type: integer
+      required:
+        - model
+        - storageGi
+      type: object
     DecisionInputBody:
       additionalProperties: true
       properties:
@@ -949,6 +1000,24 @@ components:
       required:
         - code
         - codeVerifier
+      type: object
+    ExtendInputBody:
+      additionalProperties: true
+      properties:
+        hours:
+          description: 지금부터 미룰 시간 (1~4)
+          format: int32
+          type: integer
+      required:
+        - hours
+      type: object
+    ExtendResponse:
+      additionalProperties: false
+      properties:
+        keepUntil:
+          type: string
+      required:
+        - keepUntil
       type: object
     FailInputBody:
       additionalProperties: true
@@ -2105,6 +2174,14 @@ components:
         - email
         - password
       type: object
+    MeasureResponse:
+      additionalProperties: false
+      properties:
+        request:
+          type: string
+      required:
+        - request
+      type: object
     MessageBody:
       additionalProperties: true
       properties:
@@ -2997,6 +3074,20 @@ components:
         - createdAt
         - expiresAt
         - respondedAt
+      type: object
+    ServedModelResponse:
+      additionalProperties: false
+      properties:
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - namespace
+        - name
+        - model
       type: object
     SessionResponse:
       additionalProperties: false
@@ -5495,6 +5586,185 @@ paths:
         - bearer: []
         - cookie: []
       summary: 사전 검사 결과 (RUNNING·DONE·FAILED·EXPIRED·IMAGE_PULL_FAILED·UNSCHEDULABLE)
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/served-models:
+    post:
+      operationId: create-served-model
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateServedModelInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServedModelResponse"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: llm namespace 에 서버 설정의 엔진으로 ServedModel 만들기 (팀 관리자, AccessLevel full). 클러스터에 모델 하나
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/served-models/{name}:
+    delete:
+      operationId: delete-served-model
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: ServedModel 지우기 (팀 관리자)
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/served-models/{name}/chat:
+    post:
+      operationId: chat-with-served-model
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: SSE
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: "모델과 대화 (SSE: delta·done·error 이벤트, 말이 없으면 keep-alive). 시작 전 거절은 JSON 오류"
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/served-models/{name}/extend:
+    post:
+      operationId: extend-served-model
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtendInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtendResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 자동 중지를 지금부터 hours 뒤로 미루기 (더 늦게 멈출 예정이면 그대로)
+      tags:
+        - gpu
+  /clusters/{clusterId}/gpu/served-models/{name}/measure:
+    post:
+      operationId: measure-served-model
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasureResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 오븐에 측정 요청 (Ready 인 모델만)
       tags:
         - gpu
   /clusters/{clusterId}/manifest-repos:

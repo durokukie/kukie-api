@@ -95,7 +95,8 @@ JSON 객체의 키 순서는 보지 않는다.
 | OCI Cloud Shell 한 줄 OKE | 명령 만들기(정상·팀원·권한 레벨 틀림·teamId 없음·namespace 검사 5가지·64자·101자), 스크립트(정상·모양 틀린 코드·없는 코드), 마치기(본문 null·깨진 JSON·kubeconfig 없음·이름 256자·없는 코드·kubeconfig 아님·닿지 못함·정상·쓴 코드), 쓴 코드의 스크립트, 등록된 목록 |
 | Oracle 계정 연결 | 명령 만들기(정상·팀원·teamId 없음), 스크립트(정상·없는 코드), 마치기 검사 11가지(본문 null·칸 없음·주소 꼴·http·OCID·regions 0·61개·secret 꼴·없는 코드·리전 꼴·홈 리전), 지우기 스크립트(정상·이름 틀림), 연결 목록(정상·팀원·teamId 없음), OKE 후보(정상·팀원·남의 연결·uuid 아님·등록 뒤), OKE 등록(리전·kube-system·OCID·이름 공백·region 없음·이름 겹침·없는 클러스터·만드는 중·팀원·정상·같은 대상), 서버마다 OCI 토큰 교환 횟수·틀린 서명 수, 연결 해제(팀원·정상·두 번), 해제 뒤 OKE 연결 정보 409·목록·후보. 고객 테넌시 이름(`kukie-<팀 id 끝 12자리>`)은 `kukie-<team>` 으로 바꿔 비교한다 |
 | AWS 계정 연결 | 시작(정상·같은 연결·팀원·teamId 없음), 목록(연결 전·연결됨·해제됨, 팀원·teamId 없음), 템플릿 내려받기(기본·고른 값·검사 4가지·팀원·없는 연결·모양 틀린 id), 한 줄 명령(정상·검사·팀원·없는 연결), 공개 템플릿(정상·모양 틀린 코드·없는 코드), 마치기(본문 null·깨진 JSON·accountId 없음·12자리 아님·없는 코드·정상·쓴 코드), 역할 붙여 넣기(검사·gpuNodeControl 없음·다른 연결의 역할·다른 계정·레벨 바꾸기), EKS 후보(검사·없는 연결·팀원·다른 계정·정상), EKS 등록(검사 4가지·리전·시스템 namespace·같은 이름·팀원·정상·같은 대상·같은 EKS 의 다른 namespace), 해제, 해제 뒤 새 연결. 서버마다 [가짜 STS·EKS](../internal/testsupport/aws.go)를 `AWS_ENDPOINT_URL_STS`·`_EKS` 로 붙이고, 가짜 EKS 가 받은 쓰기 호출을 기대값(`Want`)과 비교한다 |
-| GPU 노드 그룹·사전 검사 | 노드 그룹(팀원·kubeconfig 클러스터·남의 것·모양 틀린 id·바뀐 뒤), 노드 수(팀원·desired 없음·null·max 넘음·GPU 아닌 그룹·없는 그룹·이름 모양·같은 값·정상·kubeconfig 클러스터), 가짜 EKS 가 받은 `UpdateNodegroupConfig`, 사전 검사 시작(팀원·kubeconfig 클러스터·정상)과 만든 Job 본문, 결과(Pod 없음·이미지 못 받음·끝남·약속과 다른 결과·이름 모양·지워진 Job·팀원). 노드 그룹은 서버마다 가짜 EKS 에, Job·Pod 는 같은 [가짜 Kubernetes](../internal/testsupport/kubernetes.go)에 있고 Job 이름(epoch 초)은 `<precheck>` 로 바꿔 비교한다 |
+| GPU 노드 그룹·사전 검사 | 노드 그룹(팀원·kubeconfig 클러스터·남의 것·모양 틀린 id·바뀐 뒤), 노드 수(팀원·desired 없음·null·max 넘음·GPU 아닌 그룹·없는 그룹·이름 모양·같은 값·정상·kubeconfig 클러스터), 가짜 EKS 가 받은 `UpdateNodegroupConfig`, 사전 검사 시작(팀원·kubeconfig 클러스터·정상)과 만든 Job 본문, 결과(Pod 없음·이미지 못 받음·끝남·약속과 다른 결과·이름 모양·지워진 Job·팀원). 노드 그룹은 서버마다 가짜 EKS 에, Job·Pod 는 서버마다의 [가짜 Kubernetes](../internal/testsupport/kubernetes.go)에 있고 Job 이름(epoch 초)은 `<precheck>` 로 바꿔 비교한다 |
+| 모델 띄우기·대화 | 시작(팀원·kubeconfig 클러스터·모양 틀린 모델·저장 공간 19·501·storageGi 없음·gpus 3·2.0·글자·정상·이미 있음)과 만든 ServedModel 본문, 시작한 모델 즐겨찾기, 뜨는 중의 대화·연장·측정, 연장(0·5시간·팀원·이름 모양·없는 모델·정상), 측정(정상·팀원·이름 모양), 쓴 annotation 패치, 대화 검사 7가지·1MiB 넘음·이름 모양, 대화 SSE 본문(숫자 빼고)과 모델이 받은 요청, 중지(팀원·이름 모양·정상·이미 없음·kubeconfig 클러스터). EKS prod 의 API 서버는 서버마다 따로 둔 가짜 Kubernetes 다. 측정 요청 값(`m-<epoch 초>`)은 `<measure>` 로 바꿔 비교한다 |
 | 모델 후보·즐겨찾기 | 즐겨찾기(처음·넣기·순위 밖·사라진 모델·같은 모델·모양 틀림·201자·model 없음·팀원·남의 클러스터·없는 모델 빼기·빼기), 후보(갱신 전·로그인 안 함), 갱신(관리자 아님·정상·방금 함), 저장된 후보 행. 두 서버가 같은 [가짜 허깅페이스](../internal/testsupport/huggingface.go)를 `HUGGINGFACE_APIURL` 로 부른다 |
 | GitOps | 상태 없음, 팀원 403, 설치 시작, state 없는 콜백, 설치 콜백, 같은 state 다시, state 없는 설정 변경, 상태, 다시 읽기, 레포 잇기(정상·같은 레포·GitHub 아님·앱 없음·팀원), 목록, 에이전트 목록·토큰, 이어지지 않은 레포 토큰, 끊기 |
 | 호스팅 | 앱 목록(GitHub 계정·가입한 Kukie 계정·가입 안 함·로그인 안 함; 남의 앱·모르는 버전·깨진 파일은 빠짐, 정지 사유, 건너뛴 push, 설치 레포), 배포 시작(대소문자 다른 레포·곧바로 다시·허용 안 한 레포·공백·빈 본문·App 설치 안 함), 삭제(남의 앱·이름 모양 아님·정지·정상·곧바로 다시), 재배포(레포 앱·업로드 앱·업로드가 지워진 앱), 레포 연결(쓰는 레포·레포 앱·공백·정상), 빌드 로그(정상·없음·id 모양 아님·남의 앱), 실행 로그(기간·다시 읽은 줄·거꾸로·31일·시각 모양 아님·기본 1시간), 앱 기록, 지운 앱 기록·빌드 로그, 팀 DB 내보내기(목록·멈춘 것·내려받기 주소·요청·곧바로 다시·가입 안 함), 사용 신청(동의 안 함·칸 없음·정상·곧바로 다시), 에이전트 로그인(시작·요청 보기·토큰 기다림·pollToken 없음·모르는 값·허용 못 하는 계정·처리한 요청·허용·키 받기·한 번만·거부), 에이전트 키(목록·키로 다른 API 401·남의 키 끊기·끊기), 앱 상세(정지·남의 앱), AI 원인 분석(정상·AI 가 받은 물음·저장한 답·분석할 수 없는 실패·성공한 배포·없는 배포·남의 앱), 에이전트 배포(만들기 검사 6가지·가입 안 함·로그인 안 함·정상·올리기 전 시작·시작 전 기다리기·시작·다시 시작·명령·진행 중·대기·timeout 모양·남의 배포·빌드 중·끝남·접근 토큰), 탈퇴한 회원의 앱 삭제 명령. 기다리기의 `elapsed`(서버마다 따로 잰 초)는 빼고 비교한다(`Ignore`). 서버마다 [가짜 S3·SQS](../internal/testsupport/hosting.go)를 `AWS_ENDPOINT_URL_S3`·`_SQS` 로 붙여 같은 상태 파일을 넣고, 큐에 들어온 명령을 `Inspect` 로 비교한다 |
@@ -128,6 +129,13 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 ## 실행 기록
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
+
+### 18회차 — 2026-12-12, PR #42 (모델 띄우기·대화)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48973186984) (Kotlin `develop` 7ad9171). **같음 443, 알고 받아들인 차이 1(계획서 YAML 따옴표), 다름 0.**
+
+- EKS `prod` 의 API 서버를 서버마다 따로 둔 가짜 Kubernetes 로 바꿨다. 두 서버가 같은 ServedModel·Job 을 보면 한쪽이 "이미 있음" 을 받는다. 그래서 EKS 클러스터의 주소·CA·지문은 `<fake-eks-kubernetes>`·`<fake-eks-ca>`·`<eks-fingerprint>` 로 바꿔 비교한다.
+- 같았던 것: 모델 시작 검사(gpus `2.0`·`"2"` 거절 포함)와 만든 ServedModel 본문, 시작한 모델 즐겨찾기, 연장·측정의 annotation 패치(resourceVersion 포함), 대화 검사·1MiB 413, 대화 SSE 본문(`:keep-alive`, `event:delta`·`event:done`, 숫자 빼고)과 모델이 받은 vLLM 요청, 중지.
 
 ### 17회차 — 2026-12-12, PR #39 (GPU 노드 그룹·사전 검사·모델 후보)
 

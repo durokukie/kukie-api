@@ -152,6 +152,10 @@ type KubeResponse struct {
 // Kube 는 EKS 토큰을 담아 고객 쿠버네티스 API 를 부른다 (Kotlin sendToKubernetes). CA 를 읽지 못했거나 닿지 못하면
 // GPU_CLUSTER_API_FAILED, 역할을 맡지 못하면 그 오류다. 리다이렉트는 따라가지 않는다.
 func (e *EKSTokens) Kube(ctx context.Context, cred eksCredential, endpoint EKSEndpoint, method, path string, body []byte) (KubeResponse, error) {
+	return e.kube(ctx, cred, endpoint, method, path, body, "application/json")
+}
+
+func (e *EKSTokens) kube(ctx context.Context, cred eksCredential, endpoint EKSEndpoint, method, path string, body []byte, contentType string) (KubeResponse, error) {
 	pool, ok := trusting(endpoint.CAData)
 	if !ok {
 		return KubeResponse{}, ErrGPUClusterAPIFailed
@@ -178,7 +182,7 @@ func (e *EKSTokens) Kube(ctx context.Context, cred eksCredential, endpoint EKSEn
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	res, err := client.Do(req)
 	if err != nil {
