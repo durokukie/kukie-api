@@ -22,10 +22,12 @@ func TestWithdraw(t *testing.T) {
 
 	st, cd := a.errCode("DELETE", "/users/me", "", admin)
 	assert.Equal(t, [2]any{409, "LAST_ADMIN_OF_TEAM"}, [2]any{st, cd}, "밥이 남은 팀의 유일한 관리자")
-	assert.Equal(t, 200, a.do("GET", "/teams/"+alone, "", admin...).Code, "거절되면 아무것도 지우지 않는다")
+	var teams int
+	require.NoError(t, a.pool.QueryRow(t.Context(), `select count(*) from tbl_team where id = $1`, alone).Scan(&teams))
+	assert.Equal(t, 1, teams, "거절되면 아무것도 지우지 않는다")
 
 	// 밥은 그냥 구성원이라 나갈 수 있다
-	_, err := a.pool.Exec(t.Context(), `insert into tbl_notification (id, user_id, kind, created_at) select gen_random_uuid(), id, 'TEAM_JOINED', now() from tbl_user where email = 'bob@example.com'`)
+	_, err := a.pool.Exec(t.Context(), `insert into tbl_notification (id, user_id, kind, created_at, updated_at) select gen_random_uuid(), id, 'TEAM_JOINED', now(), now() from tbl_user where email = 'bob@example.com'`)
 	require.NoError(t, err)
 	rec := a.do("DELETE", "/users/me", "", bob...)
 	require.Equal(t, 204, rec.Code, rec.Body.String())
