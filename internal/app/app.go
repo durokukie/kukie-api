@@ -2,6 +2,7 @@
 package app
 
 import (
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/platform/redis"
 	"github.com/durokukie/kukie-api/internal/report"
 	"github.com/durokukie/kukie-api/internal/report/outline"
+	"github.com/durokukie/kukie-api/internal/store"
 	"github.com/durokukie/kukie-api/internal/team"
 	"github.com/durokukie/kukie-api/internal/user"
 )
@@ -54,6 +56,13 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		logger.Warn("OIDC 서명 키가 없어 임시 키를 만듭니다. 재시작하면 바뀌므로 배포한 곳에서는 KUKIE_OIDC_SIGNING_KEY 를 넣어야 합니다")
 	}
 	issuer := oidc.NewIssuer(cfg.Cluster.OIDCIssuerBase, oidcKeys, 5*time.Minute)
+	if cfg.Cluster.OCISigningKey != "" {
+		ociKeys, err := oidc.ParseKeys(cfg.Cluster.OCISigningKey, "")
+		if err != nil {
+			return nil, fmt.Errorf("CLUSTER_OCI_SIGNINGKEY: %w", err)
+		}
+		issuer.WithOCIKeys(ociKeys)
+	}
 	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
@@ -78,7 +87,10 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
 		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},
 		OpenAIModel: cfg.AI.ReportOpenAIModel, ClaudeModel: cfg.AI.ReportClaudeModel, Effort: cfg.AI.ReportEffort,
-	}, rdb.Client, logger), report.NewPrometheusReader(cluster.NewHTTPAPI(cipher, addresses), logger), logger)
+	}, rdb.Client, logger), report.NewPrometheusReader(cluster.NewHTTPAPI(cipher, addresses, map[string]cluster.TokenSource{
+		"EKS": cluster.NewEKSTokens(store.New(pool), issuer, cfg.Cluster.AWSRegion),
+		"OKE": cluster.NewOKETokens(store.New(pool), cipher, issuer),
+	}), logger), logger)
 	gitopsSvc := gitops.NewService(pool, rdb.Client, githubApp, gitops.Config{JWTSecret: cfg.Auth.JWTSecret, Slug: cfg.GitHubApp.Slug,
 		GitHubWebURL: cfg.GitHubApp.WebURL, WebAppURL: cfg.WebAppURL}, logger)
 

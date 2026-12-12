@@ -37,6 +37,7 @@ flowchart LR
 1. 빈 데이터베이스 둘(`kukie_kotlin`, `kukie_go`)을 만들고 Redis 번호 0·1 을 비운다. Kotlin 은 뜨면서 Flyway 로, Go 는 `migrate.Up`(goose)으로 같은 스키마를 만든다.
 2. 서버마다 [가짜 GitHub](../internal/testsupport/github.go)를 하나씩 띄운다. 두 서버가 같은 GitHub 상태를 보게 하려고 따로 둔다.
    두 서버가 함께 읽는 [가짜 Kubernetes API](../internal/testsupport/kubernetes.go)(TLS)도 띄운다. Prometheus Operator 서비스 하나와 Prometheus 쿼리에 정해 둔 값을 준다. 시나리오가 이 서버를 CA·토큰이 든 kubeconfig 로 등록하고 주간 보고서를 만든다.
+   서버마다 [가짜 OCI identity domain](../internal/testsupport/kubernetes.go)(UPST 토큰 교환)도 띄운다. 시나리오가 그 주소를 Oracle 계정 연결로 DB 에 넣고 OKE 클러스터를 만든다. 가짜 Kubernetes API 는 OKE 토큰 모양(서명한 `cluster_request` 주소)도 받는다.
    보고서 AI 정리용 [가짜 오픈소스 모델](../internal/testsupport/llm.go)(`/v1/chat/completions`)도 서버마다 하나씩 띄우고 `OSS_LLM_BASE_URL` 로 붙인다. 늘 같은 답(`LLMAnswer`)을 주고, 받은 요청을 적어 둔다. Claude·OpenAI 키는 주지 않는다 (Kotlin 쪽 주소를 바꿀 수 없어서).
 3. 두 서버를 같은 값으로 띄운다: `JWT_SECRET`, `KUKIE_CREDENTIAL_KEY`, `KUKIE_INTERNAL_TOKEN`, GitHub App id·키, 로컬 프로필(쿠키 `Secure` 끔, 로컬 클러스터 주소 허용, `kukie-gitops-dev`), 보고서 스케줄러 끔.
 4. 회원 셋(`admin`, `bob`, `carol`)을 두 DB 에 **같은 id** 로 넣고, 같은 비밀값으로 access token 을 만든다 (Kotlin 은 access token 을 서명만 보므로 한 토큰이 두 서버에 통한다).
@@ -60,7 +61,7 @@ flowchart LR
 | `ghs_…` 설치 토큰 | `<github-token>` | |
 | 계획 code 의 분 `ap-261212-0524` | `ap-<minute>` | 뒤의 도구 이름은 그대로 비교 |
 | 32자리 16진수 nonce | `<nonce>` | |
-| 가짜 GitHub·모델·Kubernetes 주소 | `<fake-github>`, `<fake-llm>`, `<fake-kubernetes>` | 서버마다 다른 포트 |
+| 가짜 GitHub·모델·Kubernetes 주소 | `<fake-github>`, `<fake-llm>`, `<fake-kubernetes>`, `<fake-oci>` | 서버마다 다른 포트 |
 | `2026-12-12 14:08` (보고서 기간) | `<local-minute>` | |
 | `12-12 14:08` (보고서 변경 표) | `<short-time>` | |
 | `2026-12-12` (날짜) | `<date>` | |
@@ -81,7 +82,7 @@ JSON 객체의 키 순서는 보지 않는다.
 | 에이전트 | 내부 토큰 없음, 사용자 토큰 없음, 요청 시작·재시도·다른 내용·진행 중 새 요청·kind 틀림, requestId 찾기, 맥락(chat·approve), 진행 기록(메시지·응답·큰 숫자·첫 메시지 제목), 끊기 두 가지, 레포 연결 상태 |
 | Action Plan | 만들기·같은 호출, DRAFT 에서 start 409, 예행, 승인 요청, 다른 호출 승인 409, 승인(표기만 다른 같은 호출), 실행, 결과, run 의 계획, 화면 목록·상세, 없는 계획 |
 | 작업 기록 | JSON(Asia/Seoul), Markdown(Asia/Seoul, 모르는 시간대) |
-| 보고서 | Prometheus 가 있는 클러스터 등록·지표 든 주간 보고서 본문(노드·가용률·CPU·메모리·재시작 많은 파드), AI 가 받은 물음(보고서마다 프롬프트·스키마), AI 정리가 들어간 본문, 대화 보고서 만들기·기다리기·앞의 것 다시 주기, 본문(Markdown) 비교, 목록, 고치기·낡은 version·제목 공백, 권한(팀원 삭제·남의 팀·남의 개인 보고서), 주간 보고서 만들기·본문, 지우기. 본문은 두 서버 모두 뒤에서 만들어 READY 가 될 때까지 기다린 뒤 비교한다 |
+| 보고서 | OKE 클러스터의 지표 든 주간 보고서와 서버마다 OCI 토큰 교환 횟수, Prometheus 가 있는 클러스터 등록·지표 든 주간 보고서 본문(노드·가용률·CPU·메모리·재시작 많은 파드), AI 가 받은 물음(보고서마다 프롬프트·스키마), AI 정리가 들어간 본문, 대화 보고서 만들기·기다리기·앞의 것 다시 주기, 본문(Markdown) 비교, 목록, 고치기·낡은 version·제목 공백, 권한(팀원 삭제·남의 팀·남의 개인 보고서), 주간 보고서 만들기·본문, 지우기. 본문은 두 서버 모두 뒤에서 만들어 READY 가 될 때까지 기다린 뒤 비교한다 |
 | GitOps | 상태 없음, 팀원 403, 설치 시작, state 없는 콜백, 설치 콜백, 같은 state 다시, state 없는 설정 변경, 상태, 다시 읽기, 레포 잇기(정상·같은 레포·GitHub 아님·앱 없음·팀원), 목록, 에이전트 목록·토큰, 이어지지 않은 레포 토큰, 끊기 |
 | OIDC | discovery, 없는 팀 |
 | 지우기 | 공유 대화 권한, 대화 지우기, 대화가 남은 클러스터 409, 대화와 함께 지우기, 팀원 내보내기, 팀 지우기, 지운 팀 |

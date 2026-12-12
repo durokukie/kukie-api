@@ -27,8 +27,10 @@ func init() { jwt.MarshalSingleStringAsArray = false }
 
 // Issuer 는 팀별 발급자다 (Kotlin KukieOidcIssuer).
 type Issuer struct {
-	base     string // 예: https://durokukie.com/oidc
-	keys     *Keys
+	base string // 예: https://durokukie.com/oidc
+	keys *Keys
+	// ociKeys 는 OCI 에 낼 토큰만 따로 서명하는 키다 (CLUSTER_OCI_SIGNINGKEY). nil 이면 keys 로 서명한다.
+	ociKeys  *Keys
 	lifetime time.Duration
 	now      func() time.Time
 }
@@ -44,12 +46,44 @@ func (i *Issuer) URL(teamID uuid.UUID) string { return i.base + "/" + teamID.Str
 // Subject 는 그 팀 토큰의 sub 다.
 func Subject(teamID uuid.UUID) string { return SubjectPrefix + teamID.String() }
 
+// WithOCIKeys 는 OCI 토큰 교환에 낼 토큰을 따로 서명할 키를 둔다 (Kotlin cluster.oci.signing-key).
+// OCI 가 ES256 을 받지 않으면 RSA 키를 넣는다. 그 공개 키도 JWKS·discovery 에 실린다.
+func (i *Issuer) WithOCIKeys(k *Keys) *Issuer {
+	i.ociKeys = k
+	return i
+}
+
+// IssueForOCI 는 OCI 토큰 교환(Identity Propagation Trust)에 낼 토큰이다. 대상(aud)은 고객의 identity domain 주소다.
+func (i *Issuer) IssueForOCI(teamID uuid.UUID, domainURL string) (string, error) {
+	if i.ociKeys != nil {
+		return i.signWith(i.ociKeys, teamID, domainURL)
+	}
+	return i.sign(teamID, domainURL)
+}
+
+// publicJWKS 는 OIDC 키와 OCI 키의 공개 키다 (kid 가 같으면 하나만).
+func (i *Issuer) publicJWKS() []JWK {
+	out := append([]JWK{}, i.keys.Public()...)
+	if i.ociKeys != nil {
+		for _, j := range i.ociKeys.Public() {
+			if !i.keys.has(j.Kid) {
+				out = append(out, j)
+			}
+		}
+	}
+	return out
+}
+
 // Issue 는 AWS 역할을 맡을 때 낼 토큰을 만든다. 역할을 맡을 때마다 새로 만들고, 유효 시간은 lifetime(기본 5분)이다.
 func (i *Issuer) Issue(teamID uuid.UUID) (string, error) {
 	return i.sign(teamID, Audience)
 }
 
 func (i *Issuer) sign(teamID uuid.UUID, audience string) (string, error) {
+	return i.signWith(i.keys, teamID, audience)
+}
+
+func (i *Issuer) signWith(keys *Keys, teamID uuid.UUID, audience string) (string, error) {
 	now := i.now()
 	claims := jwt.RegisteredClaims{
 		Issuer:    i.URL(teamID),
@@ -61,7 +95,7 @@ func (i *Issuer) sign(teamID uuid.UUID, audience string) (string, error) {
 		ID:        uuid.NewString(),
 	}
 	var method jwt.SigningMethod
-	switch i.keys.signer.(type) {
+	switch keys.signer.(type) {
 	case *ecdsa.PrivateKey:
 		method = jwt.SigningMethodES256
 	case *rsa.PrivateKey:
@@ -70,8 +104,8 @@ func (i *Issuer) sign(teamID uuid.UUID, audience string) (string, error) {
 		return "", errors.New("서명 키 종류를 모른다")
 	}
 	tok := jwt.NewWithClaims(method, claims)
-	tok.Header["kid"] = i.keys.kid
-	return tok.SignedString(i.keys.signer)
+	tok.Header["kid"] = keys.kid
+	return tok.SignedString(keys.signer)
 }
 
 // Discovery 는 <발급자>/.well-known/openid-configuration 본문이다.
@@ -95,7 +129,7 @@ func (i *Issuer) discovery(teamID uuid.UUID) Discovery {
 	return Discovery{
 		Issuer: issuer, JWKSURI: issuer + "/" + jwksPath,
 		ResponseTypes: []string{"id_token"}, SubjectTypes: []string{"public"},
-		SigningAlgs:     i.keys.algs(),
+		SigningAlgs:     algsOf(i.publicJWKS()),
 		ClaimsSupported: []string{"iss", "sub", "aud", "iat", "nbf", "exp", "jti"},
 	}
 }
@@ -139,6 +173,19 @@ func (i *Issuer) Register(api huma.API) {
 		Path:    "/oidc/{issuerTeamId}/" + jwksPath,
 		Summary: "공개 키 묶음 (모든 팀이 같다). 인증 없음",
 	}, func(_ context.Context, _ *pathInput) (*jwksOutput, error) {
-		return &jwksOutput{CacheControl: cacheControl, Body: JWKS{Keys: i.keys.Public()}}, nil
+		return &jwksOutput{CacheControl: cacheControl, Body: JWKS{Keys: i.publicJWKS()}}, nil
 	})
+}
+
+// algsOf 는 공개 키들의 알고리즘이다 (처음 나온 순서, 겹치지 않게).
+func algsOf(keys []JWK) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, j := range keys {
+		if j.Alg != "" && !seen[j.Alg] {
+			seen[j.Alg] = true
+			out = append(out, j.Alg)
+		}
+	}
+	return out
 }

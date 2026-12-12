@@ -47,7 +47,7 @@ func TestHTTPAPI(t *testing.T) {
 	require.NoError(t, err)
 	ca := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
 	cluster := store.TblCluster{Provider: "GENERIC", ApiServer: server.URL + "/", CaData: &ca, Credential: sealed}
-	api := NewHTTPAPI(cipher, NewAddressChecker(true))
+	api := NewHTTPAPI(cipher, NewAddressChecker(true), map[string]TokenSource{"OKE": fixedToken("oke-token")})
 	ctx := context.Background()
 
 	get := func(c store.TblCluster, path string) (APIResponse, error) {
@@ -101,14 +101,22 @@ func TestHTTPAPI(t *testing.T) {
 		_, err := get(insecure, "/api/v1/namespaces")
 		assert.ErrorContains(t, err, "TLS 검증을 끈")
 
-		err = NewHTTPAPI(cipher, NewAddressChecker(false)).Read(ctx, cluster, func(Session) error { return nil })
+		err = NewHTTPAPI(cipher, NewAddressChecker(false), nil).Read(ctx, cluster, func(Session) error { return nil })
 		assert.Error(t, err, "127.0.0.1 은 로컬을 허용하지 않으면 막힌다")
 
 		eks := cluster
 		eks.Provider = "EKS"
 		_, err = get(eks, "/api/v1/namespaces")
-		assert.ErrorIs(t, err, ErrProviderNotPorted)
+		assert.ErrorIs(t, err, ErrNoTokenSource)
 		assert.Len(t, gotAuth, calls, "어느 경우도 요청을 보내지 않는다")
+	})
+
+	t.Run("EKS·OKE 는 그때 만든 토큰으로 붙는다", func(t *testing.T) {
+		oke := cluster
+		oke.Provider = "OKE"
+		_, err := get(oke, "/api/v1/namespaces")
+		require.NoError(t, err)
+		assert.Equal(t, "Bearer oke-token", gotAuth[len(gotAuth)-1])
 	})
 
 	t.Run("클라이언트 인증서가 있으면 mTLS 로 붙는다", func(t *testing.T) {
@@ -146,4 +154,10 @@ func selfSigned(t *testing.T, cn string) (certPEM, keyPEM []byte) {
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	require.NoError(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+}
+
+type fixedToken string
+
+func (f fixedToken) Token(context.Context, store.TblCluster, map[string]string) (string, error) {
+	return string(f), nil
 }

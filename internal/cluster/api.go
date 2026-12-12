@@ -40,18 +40,20 @@ const (
 	apiBodyLimit      = 1024 * 1024
 )
 
-// ErrProviderNotPorted 는 EKS·OKE 처럼 토큰을 받아 오는 길을 아직 옮기지 않은 클러스터다.
-var ErrProviderNotPorted = errors.New("EKS·OKE 클러스터를 서버가 읽는 길은 아직 옮기지 않았습니다")
+// ErrNoTokenSource 는 그 종류(EKS·OKE)의 토큰을 만들 길이 설정되지 않은 클러스터다.
+var ErrNoTokenSource = errors.New("이 종류의 클러스터 토큰을 만들 수 없습니다")
 
 // HTTPAPI 는 저장된 자격증명으로 API 서버에 바로 붙는다 (Kotlin HttpClusterApi).
+// kubeconfig(GENERIC) 클러스터는 저장된 토큰·인증서를, EKS·OKE 는 tokens 가 그때 만든 토큰을 쓴다.
 type HTTPAPI struct {
 	cipher  *Cipher
 	address *AddressChecker
+	tokens  map[string]TokenSource // provider(EKS·OKE) → 토큰
 }
 
-// NewHTTPAPI 를 만든다.
-func NewHTTPAPI(cipher *Cipher, address *AddressChecker) *HTTPAPI {
-	return &HTTPAPI{cipher: cipher, address: address}
+// NewHTTPAPI 를 만든다. tokens 는 EKS·OKE 의 토큰을 만든다 (없는 종류는 읽지 못한다).
+func NewHTTPAPI(cipher *Cipher, address *AddressChecker, tokens map[string]TokenSource) *HTTPAPI {
+	return &HTTPAPI{cipher: cipher, address: address, tokens: tokens}
 }
 
 // Read 는 report 등이 쓰는 API 다.
@@ -64,9 +66,6 @@ func (a *HTTPAPI) Read(ctx context.Context, c store.TblCluster, fn func(Session)
 	if c.Insecure {
 		return errors.New("TLS 검증을 끈 클러스터는 서버가 직접 읽지 않습니다")
 	}
-	if c.Provider != "GENERIC" {
-		return ErrProviderNotPorted
-	}
 	if a.cipher == nil {
 		return errors.New("KUKIE_CREDENTIAL_KEY 가 없어 자격증명을 풀 수 없습니다")
 	}
@@ -74,13 +73,23 @@ func (a *HTTPAPI) Read(ctx context.Context, c store.TblCluster, fn func(Session)
 	if err != nil {
 		return err
 	}
+	token := stored["token"]
+	if c.Provider != "GENERIC" {
+		source, ok := a.tokens[c.Provider]
+		if !ok {
+			return ErrNoTokenSource
+		}
+		if token, err = source.Token(ctx, c, stored); err != nil {
+			return err
+		}
+	}
 	tlsConfig, err := clientTLS(c, stored)
 	if err != nil {
 		return err
 	}
 	transport := &http.Transport{TLSClientConfig: tlsConfig, DialContext: (&net.Dialer{Timeout: apiConnectTimeout}).DialContext}
 	defer transport.CloseIdleConnections()
-	s := &httpSession{base: strings.TrimRight(c.ApiServer, "/"), token: stored["token"], http: &http.Client{
+	s := &httpSession{base: strings.TrimRight(c.ApiServer, "/"), token: token, http: &http.Client{
 		Transport: transport,
 		Timeout:   apiConnectTimeout + apiReadTimeout,
 		// 다른 곳으로 보내는 답을 따라가지 않는다 (자격증명이 따라 나가지 않게)

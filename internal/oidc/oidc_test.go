@@ -7,7 +7,9 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +49,7 @@ func TestParseKeys(t *testing.T) {
 	require.Len(t, k.Public(), 2, "서명 키 + 교체용 공개 키, 같은 키는 한 번만")
 	assert.Equal(t, k.kid, k.Public()[0].Kid, "서명 키의 공개 키가 맨 앞")
 	assert.Equal(t, "sig", k.Public()[0].Use)
-	assert.Equal(t, []string{"ES256"}, k.algs())
+	assert.Equal(t, []string{"ES256"}, algsOf(k.Public()))
 
 	r, err := ParseKeys(pkcs8PEM(t, rsaKey), "")
 	require.NoError(t, err)
@@ -96,4 +98,49 @@ func TestIssueAndVerifyWithJWKS(t *testing.T) {
 	assert.Equal(t, "https://dev.durokukie.com/oidc/"+teamID.String(), d.Issuer, "discovery 의 issuer 는 토큰의 iss 와 같아야 한다")
 	assert.Equal(t, d.Issuer+"/jwks.json", d.JWKSURI)
 	assert.Equal(t, []string{"ES256"}, d.SigningAlgs)
+}
+
+// OCI 키를 따로 두면 OCI 토큰만 그 키로 서명하고, 두 공개 키를 JWKS·discovery 에 함께 낸다 (Kotlin KukieOidcIssuer).
+func TestIssuerOCIKeys(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+	require.NoError(t, err)
+	ociKeys, err := ParseKeys(string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "")
+	require.NoError(t, err)
+	main := Ephemeral()
+	issuer := NewIssuer("https://kukie.test/oidc", main, 5*time.Minute).WithOCIKeys(ociKeys)
+	team := uuid.New()
+
+	oci, err := issuer.IssueForOCI(team, "https://idcs-1.identity.oraclecloud.com")
+	require.NoError(t, err)
+	header, claims := decodeJWT(t, oci)
+	assert.Equal(t, "RS256", header["alg"])
+	assert.Equal(t, ociKeys.kid, header["kid"])
+	assert.Equal(t, "https://idcs-1.identity.oraclecloud.com", claims["aud"])
+	assert.Equal(t, "kukie:team:"+team.String(), claims["sub"])
+
+	aws, err := issuer.Issue(team)
+	require.NoError(t, err)
+	header, _ = decodeJWT(t, aws)
+	assert.Equal(t, "ES256", header["alg"], "AWS 토큰은 원래 키로")
+
+	assert.Len(t, issuer.publicJWKS(), 2)
+	assert.Equal(t, []string{"ES256", "RS256"}, issuer.discovery(team).SigningAlgs)
+
+	plain, err := NewIssuer("https://kukie.test/oidc", main, 5*time.Minute).IssueForOCI(team, "https://idcs-1")
+	require.NoError(t, err)
+	header, _ = decodeJWT(t, plain)
+	assert.Equal(t, "ES256", header["alg"], "OCI 키가 없으면 원래 키로")
+}
+
+func decodeJWT(t *testing.T, token string) (header, claims map[string]any) {
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+	for i, out := range []*map[string]any{&header, &claims} {
+		raw, err := base64.RawURLEncoding.DecodeString(parts[i])
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, out))
+	}
+	return header, claims
 }

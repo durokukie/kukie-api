@@ -6,8 +6,10 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // FakeKubernetes 는 고객 클러스터의 Kubernetes API 흉내다 (TLS). Prometheus Operator 서비스 하나와,
@@ -17,8 +19,9 @@ type FakeKubernetes struct {
 	// CAData 는 kubeconfig 의 certificate-authority-data 에 넣을 값이다.
 	CAData string
 	// Token 은 받아 주는 Bearer 토큰이다. 다른 토큰이면 401.
-	Token string
-	calls atomic.Int64
+	Token    string
+	calls    atomic.Int64
+	okeCalls atomic.Int64
 }
 
 // StartFakeKubernetes 를 띄운다. 끝나면 Close 한다.
@@ -47,7 +50,7 @@ var prometheusValues = []struct{ contains, value string }{
 
 func (f *FakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 	f.calls.Add(1)
-	if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+f.Token {
+	if r.Method != http.MethodGet || !f.authorized(r.Header.Get("Authorization")) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -81,3 +84,59 @@ func (f *FakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"kind": "List", "items": []any{}})
 	}
 }
+
+// authorized 는 정해 둔 토큰이거나, OKE 토큰 모양(containerengine 의 cluster_request 주소에 서명을 붙여 base64url 로 적은 것)이면 받는다.
+// 서명은 고객 OCI 가 확인하는 것이라 여기서는 모양만 본다. 모양이 맞으면 OKE 로 센다.
+func (f *FakeKubernetes) authorized(header string) bool {
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	if !ok {
+		return false
+	}
+	if token == f.Token {
+		return true
+	}
+	raw, err := base64.URLEncoding.DecodeString(token)
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(string(raw))
+	if err != nil || !strings.HasPrefix(u.Host, "containerengine.") || !strings.HasPrefix(u.Path, "/cluster_request/") {
+		return false
+	}
+	authorization := u.Query().Get("authorization")
+	if !strings.Contains(authorization, `headers="date (request-target) host",keyId="ST$`) || u.Query().Get("date") == "" {
+		return false
+	}
+	f.okeCalls.Add(1)
+	return true
+}
+
+// OKECalls 는 OKE 토큰으로 받은 요청 수다.
+func (f *FakeKubernetes) OKECalls() int64 { return f.okeCalls.Load() }
+
+// FakeOCIDomain 은 고객 OCI identity domain 의 토큰 교환(/oauth2/v1/token) 흉내다. UPST 모양의 토큰을 준다.
+type FakeOCIDomain struct {
+	*httptest.Server
+	exchanges atomic.Int64
+}
+
+// StartFakeOCIDomain 을 띄운다.
+func StartFakeOCIDomain() *FakeOCIDomain {
+	f := &FakeOCIDomain{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.URL.Path != "/oauth2/v1/token" || r.PostForm.Get("requested_token_type") != "urn:oci:token-type:oci-upst" || r.PostForm.Get("public_key") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_request"}`))
+			return
+		}
+		f.exchanges.Add(1)
+		claims, _ := json.Marshal(map[string]any{"exp": time.Now().Add(time.Hour).Unix()})
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"})
+	}))
+	return f
+}
+
+// Exchanges 는 받은 토큰 교환 수다.
+func (f *FakeOCIDomain) Exchanges() int64 { return f.exchanges.Load() }

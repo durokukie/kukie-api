@@ -137,6 +137,11 @@ type Cluster struct {
 	OIDCSigningKey string
 	// OIDCAdditionalPublicKeys 는 키 교체 중 JWKS 에 함께 낼 X.509 PEM 공개 키들이다 (KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS).
 	OIDCAdditionalPublicKeys string
+	// OCISigningKey 는 OCI 토큰 교환에 낼 토큰만 따로 서명할 PKCS#8 PEM 개인 키다 (CLUSTER_OCI_SIGNINGKEY, Kotlin cluster.oci.signing-key).
+	// 비우면 OIDC 서명 키로 서명한다. OCI 가 ES256 을 받지 않으면 RSA 키를 넣는다.
+	OCISigningKey string
+	// AWSRegion 은 EKS 역할을 맡을 STS 지역이다 (AWS_REGION, 기본 ap-northeast-2).
+	AWSRegion string
 }
 
 // Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
@@ -262,6 +267,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.Cluster.OIDCIssuerBase = env("KUKIE_OIDC_ISSUER_BASE_URL", webApp+"/oidc")
 	cfg.Cluster.OIDCSigningKey = getenv("KUKIE_OIDC_SIGNING_KEY")
 	cfg.Cluster.OIDCAdditionalPublicKeys = getenv("KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS")
+	cfg.Cluster.OCISigningKey = getenv("CLUSTER_OCI_SIGNINGKEY")
+	cfg.Cluster.AWSRegion = env("AWS_REGION", "ap-northeast-2")
 	if cfg.Cluster.AllowLocal, err = strconv.ParseBool(env("CLUSTER_ALLOW_LOCAL", "false")); err != nil {
 		errs = append(errs, fmt.Errorf("CLUSTER_ALLOW_LOCAL: %w", err))
 	}
