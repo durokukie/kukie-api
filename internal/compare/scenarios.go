@@ -303,6 +303,24 @@ func Scenario() []Step {
 		Step{Name: "새 비밀번호로 로그인", Method: "POST", Path: "/auth/login", Body: `{"email":"carol@example.com","password":"newpa55!"}`},
 	)
 
+	// GitHub 연결·앱 넘겨주기 (GitHub·Google 을 실제로 부르는 경우는 뺀다)
+	add(
+		Step{Name: "GitHub 연결: codeVerifier 없음", As: "bob", Method: "POST", Path: "/auth/oauth/github/link", Body: `{"code":"c","redirectUri":"x"}`},
+		Step{Name: "GitHub 연결 끊기 (없어도 204)", As: "bob", Method: "DELETE", Path: "/auth/oauth/github/link"},
+		Step{Name: "GitHub 연결 끊기: 로그인 안 함", Method: "DELETE", Path: "/auth/oauth/github/link"},
+		Step{Name: "소셜 로그인: 모르는 제공자", Method: "POST", Path: "/auth/oauth/kakao", Body: `{"code":"c","redirectUri":"x"}`},
+		Step{Name: "넘겨주기 코드: 검증값 빔", As: "bob", Method: "POST", Path: "/auth/handoff", Body: `{"codeChallenge":" "}`},
+		Step{Name: "넘겨주기 코드: 로그인 안 함", Method: "POST", Path: "/auth/handoff", Body: `{"codeChallenge":"x"}`},
+		Step{Name: "넘겨주기 코드", As: "bob", Method: "POST", Path: "/auth/handoff",
+			Body: `{"codeChallenge":"` + handoffChallenge + `"}`, Save: map[string]string{"handoff": "code"}},
+		Step{Name: "넘겨받기: 틀린 검증값", Method: "POST", Path: "/auth/exchange", Body: `{"code":"{{handoff}}","codeVerifier":"wrong"}`},
+		Step{Name: "넘겨받기: 이미 꺼낸 코드", Method: "POST", Path: "/auth/exchange", Body: `{"code":"{{handoff}}","codeVerifier":"` + handoffVerifier + `"}`},
+		Step{Name: "넘겨주기 코드 다시", As: "bob", Method: "POST", Path: "/auth/handoff",
+			Body: `{"codeChallenge":"` + handoffChallenge + `"}`, Save: map[string]string{"handoff2": "code"}},
+		Step{Name: "넘겨받기", Method: "POST", Path: "/auth/exchange", Body: `{"code":"{{handoff2}}","codeVerifier":"` + handoffVerifier + `"}`},
+		Step{Name: "넘겨받기: 필드 빔", Method: "POST", Path: "/auth/exchange", Body: `{"code":"","codeVerifier":"v"}`},
+	)
+
 	// Kukie LLM 설정 (Redis llm:model). 보고서가 이 값을 읽으므로 마지막에 두고 되돌려 끝낸다
 	add(
 		Step{Name: "LLM 설정 보기", As: "agent", Method: "GET", Path: "/internal/llm-model"},
@@ -416,3 +434,9 @@ func realMetricsShape(t *Target) any {
 		"읽지 못함": strings.Contains(content, "Prometheus 를 읽지 못함"), "Prometheus 없음": strings.Contains(content, "Prometheus 를 찾지 못해"),
 	}
 }
+
+// handoffVerifier 와 그 S256 challenge (base64url(sha256(verifier))).
+const (
+	handoffVerifier  = "compare-desktop-app-verifier-0123456789abcdef"
+	handoffChallenge = "5p9Tbd60yOCDXSHXscOpvEMmtcOptZxaXO_ayp8FTpY"
+)

@@ -38,6 +38,7 @@ type App struct {
 	API    huma.API
 	Health *httpapi.Health
 	GitHub *auth.GitHub
+	Google *auth.Google
 	OIDC   *oidc.Issuer
 	// Reports 는 보고서 본문을 뒤에서 만든다. ReportScheduler 는 매분 주간 보고서·멈춘 보고서를 본다 (main 이 띄운다).
 	Reports         *report.Generator
@@ -70,6 +71,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
 	github := auth.NewGitHub(cfg.Auth.GitHubClientID, cfg.Auth.GitHubClientSecret)
+	google := auth.NewGoogle(cfg.Auth.GoogleClientID, cfg.Auth.GoogleClientSecret)
 	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger))
 	// 메일: Kotlin 처럼 AWS SES 로 보낸다. 자격 증명은 SDK 기본 순서(IRSA·환경 변수)로 찾고, 없으면 보낼 때 실패한다
 	var mailer mail.Sender = mail.Log{Logger: logger}
@@ -79,7 +81,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		}
 	}
 	codes := verification.NewStore(rdb.Client)
-	authSvc := auth.NewService(pool, tokens, sessions, github).WithEmail(codes, mailer)
+	authSvc := auth.NewService(pool, tokens, sessions, github).WithEmail(codes, mailer).
+		WithGoogle(google).WithHandoff(rdb.Client)
 	teamSvc := team.NewService(pool, team.NewLinkCodec(cfg.Auth.JWTSecret), team.MailMailer{Sender: mailer, WebAppURL: cfg.WebAppURL})
 	chatSvc := chat.NewService(pool)
 	internal := auth.NewInternalGuard(cfg.Internal.Token)
@@ -116,7 +119,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		APIDocs: cfg.APIDocs,
 		Modules: []httpapi.Module{
 			auth.NewHandler(authSvc, cookies, authn),
-			user.NewHandler(pool, cfg.Features, authn, user.NewAccounts(pool, codes, mailer)),
+			user.NewHandler(pool, cfg.Features, authn, user.NewAccounts(pool, codes, mailer), authSvc),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,
@@ -133,6 +136,6 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			report.NewHandler(report.NewService(pool, rdb.Client, reports), authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer,
+	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer,
 		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger)}, nil
 }

@@ -37,3 +37,13 @@ update tbl_user set name = $2, updated_at = $3 where id = $1 returning *;
 
 -- name: UpdateUserPassword :exec
 update tbl_user set password = $2, updated_at = $3 where id = $1;
+
+-- name: UnlinkGitHubFromOthers :exec
+-- 회원이 직접 연결한 GitHub 계정이 다른 회원에 남아 있으면 뗀다 (Kotlin JPQL 일괄 update 라 updated_at 은 그대로다).
+update tbl_user set github_id = null, github_login = null where github_id = $1 and id <> $2;
+
+-- name: LinkUserGitHub :one
+update tbl_user set github_id = $2, github_login = $3, updated_at = $4 where id = $1 returning *;
+
+-- name: UnlinkUserGitHub :exec
+update tbl_user set github_id = null, github_login = null, updated_at = $2 where id = $1;
