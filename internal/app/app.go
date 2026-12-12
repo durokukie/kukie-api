@@ -15,6 +15,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/chat"
 	"github.com/durokukie/kukie-api/internal/cluster"
 	"github.com/durokukie/kukie-api/internal/config"
+	"github.com/durokukie/kukie-api/internal/gitops"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/inbox"
 	"github.com/durokukie/kukie-api/internal/oidc"
@@ -57,6 +58,17 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	chatSvc := chat.NewService(pool)
 	internal := auth.NewInternalGuard(cfg.Internal.Token)
 	planSvc := actionplan.NewService(pool)
+	var githubApp gitops.Gateway = gitops.Unconfigured{}
+	if g := cfg.GitHubApp; g.Configured() {
+		if githubApp, err = gitops.NewGitHub(gitops.GitHubConfig{AppID: g.ID, PrivateKey: g.PrivateKey, APIURL: g.APIURL, WebURL: g.WebURL,
+			ClientID: g.ClientID, ClientSecret: g.ClientSecret}, logger); err != nil {
+			return nil, err
+		}
+	} else {
+		logger.Warn("GITHUB_APP_ID·GITHUB_APP_PRIVATE_KEY 가 없어 GitOps 의 GitHub 호출은 502 GITHUB_UNAVAILABLE 을 줍니다")
+	}
+	gitopsSvc := gitops.NewService(pool, rdb.Client, githubApp, gitops.Config{JWTSecret: cfg.Auth.JWTSecret, Slug: cfg.GitHubApp.Slug,
+		GitHubWebURL: cfg.GitHubApp.WebURL, WebAppURL: cfg.WebAppURL}, logger)
 
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
 	e, api := httpapi.New(httpapi.Deps{
@@ -74,6 +86,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			chat.NewInternalHandler(chatSvc, authn, internal),
 			actionplan.NewInternalHandler(planSvc, internal),
 			actionplan.NewHandler(planSvc, authn, chat.CanReadSession),
+			gitops.NewHandler(gitopsSvc, authn, team.NewGuard(pool)),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer}, nil

@@ -30,13 +30,32 @@ type Config struct {
 	// Kotlin 서버처럼 dev·로컬에서만 켠다.
 	APIDocs bool
 
-	Database Database
-	Redis    Redis
-	Auth     Auth
-	Features Features
-	Cluster  Cluster
-	Internal Internal
+	Database  Database
+	Redis     Redis
+	Auth      Auth
+	Features  Features
+	Cluster   Cluster
+	Internal  Internal
+	GitHubApp GitHubApp
+
+	// WebAppURL 은 웹 앱 주소다 (WEB_APP_URL. Kotlin 은 프로필 YAML 의 web-app.url). 끝의 / 는 뗀다.
+	WebAppURL string
 }
+
+// GitHubApp 은 GitOps 용 Kukie GitHub App 이다 (Kotlin github-app.*). 로그인용 GitHub OAuth 앱(GITHUB_CLIENT_ID)과 다르다.
+type GitHubApp struct {
+	// ID·PrivateKey 가 둘 다 있어야 GitHub 을 부른다 (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY). 없으면 502 GITHUB_UNAVAILABLE.
+	ID         int64
+	PrivateKey string
+	// Slug 는 설치 링크의 앱 이름이다 (GITHUB_APP_SLUG, 기본 kukie-gitops. Kotlin dev·local 프로필은 kukie-gitops-dev).
+	Slug           string
+	APIURL, WebURL string // GITHUB_APP_API_URL (https://api.github.com), GITHUB_APP_WEB_URL (https://github.com)
+	// 설치 때 사용자 인증(OAuth)을 켜면 넣는다 (GITHUB_APP_CLIENT_ID·SECRET). 없으면 state 발급 뒤 10분 안에 새로 생긴 설치만 묶는다.
+	ClientID, ClientSecret string
+}
+
+// Configured 는 GitHub 을 부를 수 있는지다.
+func (g GitHubApp) Configured() bool { return g.ID > 0 && strings.TrimSpace(g.PrivateKey) != "" }
 
 // Internal 은 에이전트·게이트웨이가 쓰는 내부 API 토큰이다 (Kotlin internal.*). X-Kukie-Internal-Token 헤더로 온다.
 type Internal struct {
@@ -202,6 +221,17 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.Cluster.CredentialKey = getenv("KUKIE_CREDENTIAL_KEY")
 	// web-app.url 은 Kotlin 프로필 YAML 에 있다(prod https://durokukie.com, dev https://dev.durokukie.com, local http://localhost:5173)
 	webApp := strings.TrimRight(env("WEB_APP_URL", "http://localhost:5173"), "/")
+	cfg.WebAppURL = webApp
+	cfg.GitHubApp = GitHubApp{
+		PrivateKey: getenv("GITHUB_APP_PRIVATE_KEY"), Slug: env("GITHUB_APP_SLUG", "kukie-gitops"),
+		APIURL: env("GITHUB_APP_API_URL", "https://api.github.com"), WebURL: env("GITHUB_APP_WEB_URL", "https://github.com"),
+		ClientID: getenv("GITHUB_APP_CLIENT_ID"), ClientSecret: getenv("GITHUB_APP_CLIENT_SECRET"),
+	}
+	if id := getenv("GITHUB_APP_ID"); id != "" {
+		if cfg.GitHubApp.ID, err = strconv.ParseInt(id, 10, 64); err != nil || cfg.GitHubApp.ID <= 0 {
+			errs = append(errs, fmt.Errorf("GITHUB_APP_ID 는 양수여야 합니다: %q", id))
+		}
+	}
 	cfg.Cluster.OIDCIssuerBase = env("KUKIE_OIDC_ISSUER_BASE_URL", webApp+"/oidc")
 	cfg.Cluster.OIDCSigningKey = getenv("KUKIE_OIDC_SIGNING_KEY")
 	cfg.Cluster.OIDCAdditionalPublicKeys = getenv("KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS")
