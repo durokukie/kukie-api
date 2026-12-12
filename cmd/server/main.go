@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -57,6 +58,10 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	// DB 에 붙지 못하면 포트를 열지 않고 끝난다 (Spring 처럼). 1분이면 CNPG 의 짧은 전환은 기다린다
+	if err := postgres.WaitReady(ctx, pool, time.Minute); err != nil {
+		return err
+	}
 
 	rdb := redis.Open(cfg.Redis)
 	defer func() { _ = rdb.Close() }()
