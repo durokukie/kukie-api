@@ -40,6 +40,25 @@ jobs:
           repository: durokukie/kukie-server
           ref: ${{ inputs.kotlin_ref || 'develop' }}
           path: kotlin
+      # 진짜 Prometheus: kind 에 kube-prometheus-stack 을 깔고, 서버가 쓸 읽기 전용 ServiceAccount 를 만든다.
+      # (Kotlin jar 를 만드는 동안 Prometheus 가 지표를 모은다)
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: kukie-compare
+      - name: kube-prometheus-stack
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm install kps prometheus-community/kube-prometheus-stack -n monitoring --create-namespace \
+            --set grafana.enabled=false --set alertmanager.enabled=false \
+            --set prometheus.prometheusSpec.scrapeInterval=15s --wait --timeout 8m
+          kubectl create serviceaccount kukie-reader -n monitoring
+          kubectl create clusterrole kukie-reader --verb=get,list --resource=services,services/proxy
+          kubectl create clusterrolebinding kukie-reader --clusterrole=kukie-reader --serviceaccount=monitoring:kukie-reader
+          {
+            echo "REAL_KUBE_SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+            echo "REAL_KUBE_CA=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+            echo "REAL_KUBE_TOKEN=$(kubectl create token kukie-reader -n monitoring --duration=2h)"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -61,6 +80,9 @@ jobs:
           -go-bin bin/server
           -report "$GITHUB_STEP_SUMMARY"
           -logs compare-logs
+          -real-kube-server "$REAL_KUBE_SERVER"
+          -real-kube-ca "$REAL_KUBE_CA"
+          -real-kube-token "$REAL_KUBE_TOKEN"
       - name: 서버 로그
         if: always()
         uses: actions/upload-artifact@v5

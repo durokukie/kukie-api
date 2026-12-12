@@ -62,6 +62,9 @@ func run() error {
 	goBin := flag.String("go-bin", "", "kukie-api 서버 실행 파일")
 	report := flag.String("report", "", "결과 Markdown 을 쓸 파일 (GitHub 이면 $GITHUB_STEP_SUMMARY)")
 	logs := flag.String("logs", "compare-logs", "두 서버의 로그를 남길 폴더")
+	realServer := flag.String("real-kube-server", "", "진짜 클러스터(kind) API 서버 주소. 있으면 진짜 Prometheus 단계를 붙인다")
+	realCA := flag.String("real-kube-ca", "", "그 클러스터의 certificate-authority-data (base64)")
+	realToken := flag.String("real-kube-token", "", "services list·services/proxy get 권한이 있는 ServiceAccount 토큰")
 	flag.Parse()
 	if *kotlinJar == "" || *goBin == "" {
 		return errors.New("-kotlin-jar 와 -go-bin 이 필요합니다")
@@ -156,7 +159,7 @@ func run() error {
 	goCmd := exec.CommandContext(ctx, *goBin)
 	goCmd.Env = append(os.Environ(), append(common,
 		"DATABASE_URL="+dbURL["kukie_go"], "SPRING_DATA_REDIS_DATABASE=1", "SERVER_PORT="+goPort, "LOG_FORMAT=text",
-		"AUTH_COOKIE_SECURE=false", "CLUSTER_ALLOW_LOCAL=true", "REPORT_SCHEDULER_ENABLED=false", "GITHUB_APP_SLUG=kukie-gitops-dev",
+		"AUTH_COOKIE_SECURE=false", "API_DOCS_ENABLED=true", "CLUSTER_ALLOW_LOCAL=true", "REPORT_SCHEDULER_ENABLED=false", "GITHUB_APP_SLUG=kukie-gitops-dev",
 		"GITHUB_APP_API_URL="+goGH.URL, "GITHUB_APP_WEB_URL="+goGH.URL, "GITHUB_APP_PRIVATE_KEY="+goGH.PEM,
 		"OSS_LLM_BASE_URL="+goLLM.URL+"/v1")...)
 	for name, cmd := range map[string]*exec.Cmd{"kotlin": kotlinCmd, "go": goCmd} {
@@ -189,7 +192,8 @@ func run() error {
 	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM, oci *testsupport.FakeOCIDomain) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
 		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, Cipher: cipher, Tokens: tokens,
-			Vars:    map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token},
+			Vars: map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token,
+				"realServer": *realServer, "realCA": *realCA, "realToken": *realToken},
 			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>"}}, err
 	}
 	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI)
@@ -200,11 +204,20 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	results := compare.Run(ctx, kotlin, golang, compare.Scenario(), compare.Fixed())
+	steps := compare.Scenario()
+	if *realServer != "" {
+		steps = compare.WithRealPrometheus(steps)
+	}
+	results := compare.Run(ctx, kotlin, golang, steps, compare.Fixed())
 	logger.Info("가짜 Kubernetes 가 OKE 토큰으로 받은 요청", "count", kube.OKECalls())
 
-	// 5. 결과
+	// 5. 결과 (+ 경로 지도)
 	text := compare.Report(results)
+	if coverage, err := routeCoverage(ctx); err != nil {
+		text += "\n경로 지도를 만들지 못했습니다: " + err.Error() + "\n"
+	} else {
+		text += coverage
+	}
 	fmt.Print(text)
 	if *report != "" {
 		if err := appendFile(*report, text); err != nil {
@@ -247,4 +260,37 @@ func appendFile(path, text string) error {
 	defer func() { _ = f.Close() }()
 	_, err = f.WriteString(text)
 	return err
+}
+
+// routeCoverage 는 두 서버의 OpenAPI 문서를 받아 Kotlin 경로 중 Go 에 있는 것을 센다.
+// Kotlin 은 local 프로필에서 /v3/api-docs, Go 는 API_DOCS_ENABLED 일 때 /openapi.json 을 연다.
+func routeCoverage(ctx context.Context) (string, error) {
+	fetch := func(u string) ([]compare.Route, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("%s: %d", u, res.StatusCode)
+		}
+		raw, err := io.ReadAll(res.Body)
+		if err != nil {
+			return nil, err
+		}
+		return compare.Routes(raw)
+	}
+	kotlin, err := fetch("http://localhost:" + kotlinPort + "/v3/api-docs")
+	if err != nil {
+		return "", err
+	}
+	golang, err := fetch("http://localhost:" + goPort + "/openapi.json")
+	if err != nil {
+		return "", err
+	}
+	return compare.CoverageReport(compare.Coverage(kotlin, golang)), nil
 }

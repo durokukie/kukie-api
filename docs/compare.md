@@ -38,12 +38,15 @@ flowchart LR
 2. 서버마다 [가짜 GitHub](../internal/testsupport/github.go)를 하나씩 띄운다. 두 서버가 같은 GitHub 상태를 보게 하려고 따로 둔다.
    두 서버가 함께 읽는 [가짜 Kubernetes API](../internal/testsupport/kubernetes.go)(TLS)도 띄운다. Prometheus Operator 서비스 하나와 Prometheus 쿼리에 정해 둔 값을 준다. 시나리오가 이 서버를 CA·토큰이 든 kubeconfig 로 등록하고 주간 보고서를 만든다.
    서버마다 [가짜 OCI identity domain](../internal/testsupport/kubernetes.go)(UPST 토큰 교환)도 띄운다. 시나리오가 그 주소를 Oracle 계정 연결로 DB 에 넣고 OKE 클러스터를 만든다. 가짜 Kubernetes API 는 OKE 토큰 모양(서명한 `cluster_request` 주소)도 받는다.
+   CI 는 **진짜 클러스터**도 띄운다: kind 에 kube-prometheus-stack(Grafana·Alertmanager 끔, 15초 수집)을 깔고, `services` list·`services/proxy` get 만 되는 ServiceAccount 토큰을 만든다. 시나리오 끝에서 두 서버가 이 클러스터를 등록하고 진짜 Prometheus 를 읽어 주간 보고서를 만든다(`-real-kube-*` 플래그가 있을 때만).
    보고서 AI 정리용 [가짜 오픈소스 모델](../internal/testsupport/llm.go)(`/v1/chat/completions`)도 서버마다 하나씩 띄우고 `OSS_LLM_BASE_URL` 로 붙인다. 늘 같은 답(`LLMAnswer`)을 주고, 받은 요청을 적어 둔다. Claude·OpenAI 키는 주지 않는다 (Kotlin 쪽 주소를 바꿀 수 없어서).
 3. 두 서버를 같은 값으로 띄운다: `JWT_SECRET`, `KUKIE_CREDENTIAL_KEY`, `KUKIE_INTERNAL_TOKEN`, GitHub App id·키, 로컬 프로필(쿠키 `Secure` 끔, 로컬 클러스터 주소 허용, `kukie-gitops-dev`), 보고서 스케줄러 끔.
 4. 회원 셋(`admin`, `bob`, `carol`)을 두 DB 에 **같은 id** 로 넣고, 같은 비밀값으로 access token 을 만든다 (Kotlin 은 access token 을 서명만 보므로 한 토큰이 두 서버에 통한다).
 5. [시나리오](../internal/compare/scenarios.go)의 단계마다 Kotlin 에 보내고 이어서 Go 에 보낸다. 앞 단계 응답의 id 를 꺼내 다음 단계 주소에 쓴다(`{{team}}` 등). 두 서버의 상태는 같은 순서로 쌓인다.
 6. 단계마다 **상태 코드, Content-Type, 주요 헤더(Location·Content-Disposition·Cache-Control), JSON 본문**을 비교한다.
+   진짜 클러스터 지표는 두 서버가 읽는 몇 초 사이에도 값이 바뀌므로 `Digits` 단계로 숫자를 `#` 로 바꿔 모양만 비교한다. 대신 `Want` 단계가 "지표 표·노드·CPU·메모리 줄이 있고 '읽지 못함'이 아니다"를 **두 서버 각각에** 요구한다 — 둘이 똑같이 실패해서 "같음"으로 지나가는 것을 막는다.
    `Inspect` 단계는 요청을 보내지 않고 각 서버 쪽 값(가짜 모델이 받은 요청 목록)을 본문처럼 비교한다. 그래서 **AI 에 보낸 프롬프트·스키마·모델·토큰 한도**가 글자 단위로 같은지 본다.
+7. 끝나면 **경로 지도**를 만든다: Kotlin `/v3/api-docs` 와 Go `/openapi.json` 의 경로(메서드 + 경로, 변수 이름은 지움)를 묶음별로 맞대어 "옮김 / 아직(Go 는 404)"을 표로 적는다. 남은 일이 숫자로 보이고, 빠뜨린 경로를 잡는다. 실패로 세지는 않는다.
 
 ## 비교 전에 모양만 남기는 값 (정규화)
 
@@ -113,6 +116,14 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 ## 실행 기록
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
+
+### 8회차 — 2026-12-12, PR #27 (경로 지도, 진짜 Prometheus)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48947853169). **163 단계 중 158 같음, 알고 받아들인 차이 2, 다름 0.**
+
+- **진짜 Prometheus**: kind + kube-prometheus-stack 을 두 서버가 ServiceAccount 토큰으로 등록하고, 진짜 Prometheus 를 서비스 프록시로 읽어 주간 보고서를 만들었다. 숫자를 뺀 본문이 같았고, 두 서버 모두 지표 표·노드·CPU·메모리 줄이 실렸다(`Want`).
+- **경로 지도**: Kotlin 경로 185 개 중 74 개 옮김, 111 개 아직. 많이 남은 묶음: 호스팅 25, 클러스터 서빙 15, GPU 12, 사용자 서빙 11, AWS 연결 10, 로그인 7, OCI·OKE 연결 13, 회원 5.
+- 고친 것 (첫 시도): ① 기대값(`Want`) 차이를 두 서버 비교가 덮어써서 둘 다 똑같이 실패해도 통과하던 것 — 이어 붙이게 고치고 시험을 더함. ② 진짜 클러스터 단계가 시나리오 끝이라 admin 이 등록하지 못함(둘 다 403) — 가짜 클러스터 단계 바로 뒤로 옮김.
 
 ### 7회차 — 2026-12-12, PR #26 (EKS·OKE 토큰)
 

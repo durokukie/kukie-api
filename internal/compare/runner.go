@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,10 @@ type Step struct {
 	Hook   func(ctx context.Context, t *Target) error
 	// Inspect 가 있으면 요청 대신 그 값을 응답 본문으로 보고 비교한다 (가짜 모델이 받은 요청 등).
 	Inspect func(t *Target) any
+	// Digits 면 본문 글자의 숫자를 # 로 바꾼 뒤 비교한다 (진짜 클러스터 지표처럼 몇 초 차이로 값이 바뀌는 것).
+	Digits bool
+	// Want 가 있으면 두 서버의 본문이 서로 같을 뿐 아니라 이 값과도 같아야 한다 (둘 다 똑같이 실패하는 것을 막는다).
+	Want any
 	// Known 은 알고 받아들인 차이의 까닭이다. 있으면 달라도 실패로 세지 않는다.
 	Known string
 }
@@ -161,6 +166,9 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 		t.Vars["location"] = location
 	}
 	out.Body = t.norm.Value(decoded)
+	if s.Digits {
+		out.Body = hashDigits(out.Body)
+	}
 	return out, nil
 }
 
@@ -198,11 +206,19 @@ func Run(ctx context.Context, kotlin, golang *Target, steps []Step, fixed map[st
 		r := Result{Step: s}
 		r.Kotlin, r.KotlinErr = kotlin.Do(ctx, s)
 		r.Go, r.GoErr = golang.Do(ctx, s)
+		if s.Want != nil && r.KotlinErr == nil && r.GoErr == nil {
+			want := normalizedWant(s.Want)
+			for name, got := range map[string]any{"Kotlin": r.Kotlin.Body, "Go": r.Go.Body} {
+				for _, d := range Diff(want, got) {
+					r.Differences = append(r.Differences, name+" 가 기대와 다름: "+d)
+				}
+			}
+		}
 		if s.Hook == nil && r.KotlinErr == nil && r.GoErr == nil {
-			r.Differences = Diff(
+			r.Differences = append(r.Differences, Diff(
 				map[string]any{"status": float64(r.Kotlin.Status), "contentType": mediaType(r.Kotlin.ContentType), "headers": anyMap(r.Kotlin.Headers), "body": r.Kotlin.Body},
 				map[string]any{"status": float64(r.Go.Status), "contentType": mediaType(r.Go.ContentType), "headers": anyMap(r.Go.Headers), "body": r.Go.Body},
-			)
+			)...)
 		}
 		results = append(results, r)
 	}
@@ -219,5 +235,36 @@ func anyMap(m map[string]string) map[string]any {
 	for k, v := range m {
 		out[k] = v
 	}
+	return out
+}
+
+var digits = regexp.MustCompile(`\d+(\.\d+)?`)
+
+// hashDigits 는 글자 안의 숫자를 # 로 바꾼다.
+func hashDigits(v any) any {
+	switch x := v.(type) {
+	case string:
+		return digits.ReplaceAllString(x, "#")
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = hashDigits(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = hashDigits(e)
+		}
+		return out
+	}
+	return v
+}
+
+// normalizedWant 는 기대값을 응답과 같은 모양(JSON 을 거친 값)으로 만든다.
+func normalizedWant(v any) any {
+	raw, _ := json.Marshal(v)
+	var out any
+	_ = json.Unmarshal(raw, &out)
 	return out
 }
