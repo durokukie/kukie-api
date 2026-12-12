@@ -148,6 +148,13 @@ type Cluster struct {
 	// OCISigningKey 는 OCI 토큰 교환에 낼 토큰만 따로 서명할 PKCS#8 PEM 개인 키다 (CLUSTER_OCI_SIGNINGKEY, Kotlin cluster.oci.signing-key).
 	// 비우면 OIDC 서명 키로 서명한다. OCI 가 ES256 을 받지 않으면 RSA 키를 넣는다.
 	OCISigningKey string
+	// OCITrustKeyMode 는 고객 테넌시의 신뢰 설정이 공개 키를 어디서 얻는지다 (CLUSTER_OCI_TRUSTKEYMODE: JWKS(기본) 또는 CERTIFICATE, Kotlin cluster.oci.trust-key-mode).
+	// JWKS 면 <팀 발급자>/jwks.json 을 가리키고, CERTIFICATE 면 OCISigningCertificate 를 올린다.
+	OCITrustKeyMode string
+	// OCISigningCertificate 는 OCI 토큰 서명 키의 공개 키를 담은 X.509 PEM 인증서다 (CLUSTER_OCI_SIGNINGCERTIFICATE). CERTIFICATE 일 때만 쓴다.
+	OCISigningCertificate string
+	// OCI API 주소 틀 (CLUSTER_OCI_CONTAINERENGINEENDPOINT·IDENTITYENDPOINT·QUERYENDPOINT). {region} 을 리전으로 바꾼다. 시험에서만 바꾼다.
+	OCIContainerEngineEndpoint, OCIIdentityEndpoint, OCIQueryEndpoint string
 	// EgressCIDRs 는 고객이 클러스터 API 허용 목록에 넣을 Kukie 나가는 주소다 (KUKIE_EGRESS_CIDRS, 쉼표로 나눔, Kotlin cluster.egress-cidrs).
 	EgressCIDRs string
 	// AWSRegion 은 EKS 역할을 맡을 STS 지역이다 (AWS_REGION, 기본 ap-northeast-2).
@@ -285,6 +292,17 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.Cluster.OIDCSigningKey = getenv("KUKIE_OIDC_SIGNING_KEY")
 	cfg.Cluster.OIDCAdditionalPublicKeys = getenv("KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS")
 	cfg.Cluster.OCISigningKey = getenv("CLUSTER_OCI_SIGNINGKEY")
+	cfg.Cluster.OCITrustKeyMode = strings.ToUpper(env("CLUSTER_OCI_TRUSTKEYMODE", "JWKS"))
+	if cfg.Cluster.OCITrustKeyMode != "JWKS" && cfg.Cluster.OCITrustKeyMode != "CERTIFICATE" {
+		errs = append(errs, fmt.Errorf("CLUSTER_OCI_TRUSTKEYMODE 는 JWKS 또는 CERTIFICATE 입니다: %q", cfg.Cluster.OCITrustKeyMode))
+	}
+	cfg.Cluster.OCISigningCertificate = getenv("CLUSTER_OCI_SIGNINGCERTIFICATE")
+	if cfg.Cluster.OCITrustKeyMode == "CERTIFICATE" && strings.TrimSpace(cfg.Cluster.OCISigningCertificate) == "" {
+		errs = append(errs, errors.New("CLUSTER_OCI_TRUSTKEYMODE 가 CERTIFICATE 면 CLUSTER_OCI_SIGNINGCERTIFICATE 가 있어야 합니다"))
+	}
+	cfg.Cluster.OCIContainerEngineEndpoint = env("CLUSTER_OCI_CONTAINERENGINEENDPOINT", "https://containerengine.{region}.oraclecloud.com")
+	cfg.Cluster.OCIIdentityEndpoint = env("CLUSTER_OCI_IDENTITYENDPOINT", "https://identity.{region}.oraclecloud.com")
+	cfg.Cluster.OCIQueryEndpoint = env("CLUSTER_OCI_QUERYENDPOINT", "https://query.{region}.oraclecloud.com")
 	cfg.Cluster.AWSRegion = env("AWS_REGION", "ap-northeast-2")
 	cfg.Cluster.EgressCIDRs = getenv("KUKIE_EGRESS_CIDRS")
 	if cfg.Cluster.AllowLocal, err = strconv.ParseBool(env("CLUSTER_ALLOW_LOCAL", "false")); err != nil {

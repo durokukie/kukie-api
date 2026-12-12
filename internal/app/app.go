@@ -40,6 +40,8 @@ type App struct {
 	GitHub *auth.GitHub
 	Google *auth.Google
 	OIDC   *oidc.Issuer
+	// OCI 는 고객 OCI 테넌시에 들어가는 길이다 (시험에서 identity domain 주소를 가짜로 돌린다).
+	OCI *cluster.OCIGateway
 	// Reports 는 보고서 본문을 뒤에서 만든다. ReportScheduler 는 매분 주간 보고서·멈춘 보고서를 본다 (main 이 띄운다).
 	Reports         *report.Generator
 	ReportScheduler *report.Scheduler
@@ -66,6 +68,11 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			return nil, fmt.Errorf("CLUSTER_OCI_SIGNINGKEY: %w", err)
 		}
 		issuer.WithOCIKeys(ociKeys)
+	}
+	if cfg.Cluster.OCITrustKeyMode == "CERTIFICATE" {
+		if err := issuer.WithOCICertificate(cfg.Cluster.OCISigningCertificate); err != nil {
+			return nil, fmt.Errorf("CLUSTER_OCI_SIGNINGCERTIFICATE: %w", err)
+		}
 	}
 	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
@@ -99,14 +106,18 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	addresses := cluster.NewAddressChecker(cfg.Cluster.AllowLocal)
 	// EKS·OKE 클러스터의 토큰: 서버가 읽을 때(보고서 지표)와 에이전트에 줄 때(연결 정보) 같이 쓴다
 	eksTokens := cluster.NewEKSTokens(store.New(pool), issuer, cfg.Cluster.AWSRegion)
+	ociGateway := cluster.NewOCIGateway(store.New(pool), cipher, issuer, cluster.OCIEndpoints{ContainerEngine: cfg.Cluster.OCIContainerEngineEndpoint,
+		Identity: cfg.Cluster.OCIIdentityEndpoint, Query: cfg.Cluster.OCIQueryEndpoint}, logger)
 	clusterTokens := map[string]cluster.TokenSource{
 		"EKS": eksTokens,
-		"OKE": cluster.NewOKETokens(store.New(pool), cipher, issuer),
+		"OKE": ociGateway,
 	}
 	clusterSvc := cluster.NewService(pool, logger, cipher, addresses)
 	egress := cluster.ParseEgress(cfg.Cluster.EgressCIDRs)
 	// OCI Cloud Shell 한 줄 연결: 코드는 Redis 에 Kotlin 과 같은 키로 두고, 등록 전에 클러스터에 닿아 본다
-	installSvc := cluster.NewInstallService(clusterSvc, rdb.Client, cfg.WebAppURL, cluster.NewHTTPProbe(addresses, egress))
+	probe := cluster.NewHTTPProbe(addresses, egress)
+	installSvc := cluster.NewInstallService(clusterSvc, rdb.Client, cfg.WebAppURL, probe)
+	ociSvc := cluster.NewOCIService(clusterSvc, rdb.Client, ociGateway, issuer, probe, cfg.WebAppURL, logger)
 	reports := report.NewGenerator(pool, outline.New(outline.Config{
 		AnthropicAPIKey: cfg.AI.AnthropicAPIKey, OpenAIAPIKey: cfg.AI.OpenAIAPIKey,
 		OSS:         llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel},
@@ -128,8 +139,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			inbox.NewHandler(pool, authn),
 			issuer,
 			cluster.NewHandler(clusterSvc, authn, egress, eksTokens),
-			cluster.NewInstallHandler(installSvc, authn),
-			cluster.NewShellHandler(installSvc),
+			cluster.NewInstallHandler(installSvc, ociSvc, authn),
+			cluster.NewShellHandler(installSvc, ociSvc),
 			cluster.NewInternalHandler(clusterSvc, internal, authn, clusterTokens),
 			llm.NewHandler(llm.Targets{Redis: rdb.Client, Logger: logger,
 				Config: llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel}}, internal),
@@ -142,6 +153,6 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			report.NewHandler(report.NewService(pool, rdb.Client, reports), authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer,
+	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer, OCI: ociGateway,
 		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger)}, nil
 }

@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
-	"time"
 )
 
 // FakeKubernetes 는 고객 클러스터의 Kubernetes API 흉내다 (TLS). Prometheus Operator 서비스 하나와,
@@ -113,30 +112,3 @@ func (f *FakeKubernetes) authorized(header string) bool {
 
 // OKECalls 는 OKE 토큰으로 받은 요청 수다.
 func (f *FakeKubernetes) OKECalls() int64 { return f.okeCalls.Load() }
-
-// FakeOCIDomain 은 고객 OCI identity domain 의 토큰 교환(/oauth2/v1/token) 흉내다. UPST 모양의 토큰을 준다.
-type FakeOCIDomain struct {
-	*httptest.Server
-	exchanges atomic.Int64
-}
-
-// StartFakeOCIDomain 을 띄운다.
-func StartFakeOCIDomain() *FakeOCIDomain {
-	f := &FakeOCIDomain{}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		if r.URL.Path != "/oauth2/v1/token" || r.PostForm.Get("requested_token_type") != "urn:oci:token-type:oci-upst" || r.PostForm.Get("public_key") == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":"invalid_request"}`))
-			return
-		}
-		f.exchanges.Add(1)
-		claims, _ := json.Marshal(map[string]any{"exp": time.Now().Add(time.Hour).Unix()})
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"token": "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"})
-	}))
-	return f
-}
-
-// Exchanges 는 받은 토큰 교환 수다.
-func (f *FakeOCIDomain) Exchanges() int64 { return f.exchanges.Load() }

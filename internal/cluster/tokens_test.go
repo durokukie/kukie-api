@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -175,7 +176,7 @@ func TestOKETokens(t *testing.T) {
 	require.NoError(t, err)
 
 	identity := &fakeIdentity{}
-	oke := NewOKETokens(store.New(pool), cipher, identity)
+	oke := NewOCIGateway(store.New(pool), cipher, identity, DefaultOCIEndpoints, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	cluster := store.TblCluster{TeamID: team}
 	stored := map[string]string{"type": "oke", "tenancyId": "ocid1.tenancy.oc1..aaa", "region": "ap-chuncheon-1", "clusterId": "ocid1.cluster.oc1.ap-chuncheon-1.xyz"}
 	ctx := context.Background()
@@ -220,14 +221,14 @@ func TestOKETokens(t *testing.T) {
 		assert.Equal(t, before, exchanges.Load())
 
 		now := time.Now()
-		assert.Equal(t, now.Add(ociMaxSession).Unix(), (&OKETokens{now: func() time.Time { return now }}).expiryOf(upst(now.Add(5*time.Hour).Unix())).Unix())
-		assert.Equal(t, now.Add(ociFallbackSession), (&OKETokens{now: func() time.Time { return now }}).expiryOf("not-a-jwt"))
+		assert.Equal(t, now.Add(ociMaxSession).Unix(), (&OCIGateway{now: func() time.Time { return now }}).expiryOf(upst(now.Add(5*time.Hour).Unix())).Unix())
+		assert.Equal(t, now.Add(ociFallbackSession), (&OCIGateway{now: func() time.Time { return now }}).expiryOf("not-a-jwt"))
 	})
 
 	t.Run("연결이 없으면 오류", func(t *testing.T) {
 		other := map[string]string{"type": "oke", "tenancyId": "ocid1.tenancy.oc1..other", "region": "r", "clusterId": "c"}
 		_, err := oke.Token(ctx, cluster, other)
-		assert.ErrorContains(t, err, "오라클 계정 연결이 없습니다")
+		assert.ErrorIs(t, err, ErrOCIConnectionMissing)
 	})
 
 	t.Run("교환이 거절되면 까닭을 담은 오류", func(t *testing.T) {
@@ -236,8 +237,8 @@ func TestOKETokens(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"trust not found"}`))
 		}))
 		defer deny.Close()
-		_, err := oke.exchange(ctx, ociTarget{teamID: team, domainURL: deny.URL, clientID: "c", secret: "s"})
-		assert.ErrorContains(t, err, "invalid_grant: trust not found")
+		_, err := oke.exchange(ctx, OCITarget{TeamID: team, DomainURL: deny.URL, ClientID: "c", secret: "s"})
+		assert.ErrorContains(t, err, "OCI_TOKEN_EXCHANGE_FAILED: "+ociTokenExchangeFailedMessage+" (OCI: invalid_grant: trust not found)")
 	})
 }
 

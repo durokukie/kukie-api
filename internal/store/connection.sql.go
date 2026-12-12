@@ -7,9 +7,79 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const createOciConnection = `-- name: CreateOciConnection :one
+insert into tbl_oci_connection (id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id,
+                                service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $13)
+returning id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id, service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at
+`
+
+type CreateOciConnectionParams struct {
+	ID            uuid.UUID
+	TeamID        uuid.UUID
+	CreatedBy     uuid.UUID
+	TenancyID     string
+	HomeRegion    string
+	Regions       string
+	DomainUrl     string
+	CompartmentID string
+	ServiceUserID string
+	ClientID      string
+	ClientSecret  string
+	TrustID       string
+	ConnectedAt   time.Time
+}
+
+func (q *Queries) CreateOciConnection(ctx context.Context, arg CreateOciConnectionParams) (TblOciConnection, error) {
+	row := q.db.QueryRow(ctx, createOciConnection,
+		arg.ID,
+		arg.TeamID,
+		arg.CreatedBy,
+		arg.TenancyID,
+		arg.HomeRegion,
+		arg.Regions,
+		arg.DomainUrl,
+		arg.CompartmentID,
+		arg.ServiceUserID,
+		arg.ClientID,
+		arg.ClientSecret,
+		arg.TrustID,
+		arg.ConnectedAt,
+	)
+	var i TblOciConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.CreatedBy,
+		&i.TenancyID,
+		&i.HomeRegion,
+		&i.Regions,
+		&i.DomainUrl,
+		&i.CompartmentID,
+		&i.ServiceUserID,
+		&i.ClientID,
+		&i.ClientSecret,
+		&i.TrustID,
+		&i.ConnectedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const deleteOciConnection = `-- name: DeleteOciConnection :exec
+delete from tbl_oci_connection where id = $1
+`
+
+func (q *Queries) DeleteOciConnection(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOciConnection, id)
+	return err
+}
 
 const getAwsConnectionByExternalID = `-- name: GetAwsConnectionByExternalID :one
 
@@ -40,6 +110,33 @@ func (q *Queries) GetAwsConnectionByExternalID(ctx context.Context, externalID s
 	return i, err
 }
 
+const getOciConnection = `-- name: GetOciConnection :one
+select id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id, service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at from tbl_oci_connection where id = $1
+`
+
+func (q *Queries) GetOciConnection(ctx context.Context, id uuid.UUID) (TblOciConnection, error) {
+	row := q.db.QueryRow(ctx, getOciConnection, id)
+	var i TblOciConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.CreatedBy,
+		&i.TenancyID,
+		&i.HomeRegion,
+		&i.Regions,
+		&i.DomainUrl,
+		&i.CompartmentID,
+		&i.ServiceUserID,
+		&i.ClientID,
+		&i.ClientSecret,
+		&i.TrustID,
+		&i.ConnectedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOciConnectionByTeamAndTenancy = `-- name: GetOciConnectionByTeamAndTenancy :one
 select id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id, service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at from tbl_oci_connection where team_id = $1 and tenancy_id = $2
 `
@@ -51,6 +148,106 @@ type GetOciConnectionByTeamAndTenancyParams struct {
 
 func (q *Queries) GetOciConnectionByTeamAndTenancy(ctx context.Context, arg GetOciConnectionByTeamAndTenancyParams) (TblOciConnection, error) {
 	row := q.db.QueryRow(ctx, getOciConnectionByTeamAndTenancy, arg.TeamID, arg.TenancyID)
+	var i TblOciConnection
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.CreatedBy,
+		&i.TenancyID,
+		&i.HomeRegion,
+		&i.Regions,
+		&i.DomainUrl,
+		&i.CompartmentID,
+		&i.ServiceUserID,
+		&i.ClientID,
+		&i.ClientSecret,
+		&i.TrustID,
+		&i.ConnectedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listOciConnectionsByTeam = `-- name: ListOciConnectionsByTeam :many
+
+select id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id, service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at from tbl_oci_connection where team_id = $1 order by created_at
+`
+
+// Oracle 계정 연결 (Kotlin OciConnectionRepository)
+func (q *Queries) ListOciConnectionsByTeam(ctx context.Context, teamID uuid.UUID) ([]TblOciConnection, error) {
+	rows, err := q.db.Query(ctx, listOciConnectionsByTeam, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblOciConnection{}
+	for rows.Next() {
+		var i TblOciConnection
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.CreatedBy,
+			&i.TenancyID,
+			&i.HomeRegion,
+			&i.Regions,
+			&i.DomainUrl,
+			&i.CompartmentID,
+			&i.ServiceUserID,
+			&i.ClientID,
+			&i.ClientSecret,
+			&i.TrustID,
+			&i.ConnectedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reconnectOciConnection = `-- name: ReconnectOciConnection :one
+update tbl_oci_connection
+set created_by = $2, home_region = $3, regions = $4, domain_url = $5, compartment_id = $6, service_user_id = $7,
+    client_id = $8, client_secret = $9, trust_id = $10, connected_at = $11, updated_at = $11
+where id = $1
+returning id, team_id, created_by, tenancy_id, home_region, regions, domain_url, compartment_id, service_user_id, client_id, client_secret, trust_id, connected_at, created_at, updated_at
+`
+
+type ReconnectOciConnectionParams struct {
+	ID            uuid.UUID
+	CreatedBy     uuid.UUID
+	HomeRegion    string
+	Regions       string
+	DomainUrl     string
+	CompartmentID string
+	ServiceUserID string
+	ClientID      string
+	ClientSecret  string
+	TrustID       string
+	ConnectedAt   time.Time
+}
+
+// 같은 테넌시에 연결 명령을 다시 돌렸다. 스크립트가 새로 만든(또는 다시 읽은) 값으로 바꾼다 (Kotlin OciConnection.reconnect).
+func (q *Queries) ReconnectOciConnection(ctx context.Context, arg ReconnectOciConnectionParams) (TblOciConnection, error) {
+	row := q.db.QueryRow(ctx, reconnectOciConnection,
+		arg.ID,
+		arg.CreatedBy,
+		arg.HomeRegion,
+		arg.Regions,
+		arg.DomainUrl,
+		arg.CompartmentID,
+		arg.ServiceUserID,
+		arg.ClientID,
+		arg.ClientSecret,
+		arg.TrustID,
+		arg.ConnectedAt,
+	)
 	var i TblOciConnection
 	err := row.Scan(
 		&i.ID,
