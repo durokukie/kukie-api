@@ -1198,6 +1198,322 @@ components:
         - hasPassword
         - githubLogin
       type: object
+    Worklog:
+      additionalProperties: false
+      properties:
+        conversation:
+          $ref: "#/components/schemas/WorklogConversation"
+        environment:
+          $ref: "#/components/schemas/WorklogEnvironment"
+        exportedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        people:
+          items:
+            $ref: "#/components/schemas/WorklogPerson"
+          type:
+            - array
+            - "null"
+        schema:
+          type: string
+        timeZone:
+          type: string
+        turns:
+          items:
+            $ref: "#/components/schemas/WorklogTurn"
+          type:
+            - array
+            - "null"
+        utcOffset:
+          type: string
+      required:
+        - schema
+        - exportedAt
+        - timeZone
+        - utcOffset
+        - conversation
+        - environment
+        - people
+        - turns
+      type: object
+    WorklogAnswer:
+      additionalProperties: false
+      properties:
+        finding:
+          $ref: "#/components/schemas/WorklogFinding"
+        narration:
+          type:
+            - string
+            - "null"
+        suggestedNextAction:
+          type:
+            - string
+            - "null"
+      required:
+        - narration
+        - finding
+        - suggestedNextAction
+      type: object
+    WorklogChange:
+      additionalProperties: false
+      properties:
+        appliedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        args: {}
+        code:
+          type: string
+        command:
+          items: {}
+          type:
+            - array
+            - "null"
+        decision:
+          $ref: "#/components/schemas/WorklogDecision"
+        dryRun:
+          additionalProperties: {}
+          type: object
+        failureReason:
+          type:
+            - string
+            - "null"
+        intent:
+          type:
+            - string
+            - "null"
+        pullRequest: {}
+        result:
+          additionalProperties: {}
+          type: object
+        risk:
+          type: string
+        status:
+          type: string
+        target: {}
+        tool:
+          type: string
+      required:
+        - code
+        - tool
+        - intent
+        - args
+        - command
+        - target
+        - risk
+        - status
+        - failureReason
+        - dryRun
+        - decision
+        - result
+        - pullRequest
+        - appliedAt
+      type: object
+    WorklogConversation:
+      additionalProperties: false
+      properties:
+        createdAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        id:
+          type: string
+        ownerId:
+          type: string
+        shared:
+          type: boolean
+        title:
+          type: string
+      required:
+        - id
+        - title
+        - shared
+        - ownerId
+        - createdAt
+      type: object
+    WorklogDecision:
+      additionalProperties: false
+      properties:
+        approved:
+          type: boolean
+        at:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        by:
+          type:
+            - string
+            - "null"
+      required:
+        - approved
+        - by
+        - at
+      type: object
+    WorklogEnvironment:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        clusterName:
+          type: string
+        context:
+          type: string
+        fingerprint:
+          type: string
+        namespace:
+          type: string
+      required:
+        - clusterId
+        - clusterName
+        - context
+        - namespace
+        - fingerprint
+      type: object
+    WorklogError:
+      additionalProperties: false
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+        message:
+          type:
+            - string
+            - "null"
+      required:
+        - code
+        - message
+      type: object
+    WorklogFinding:
+      additionalProperties: false
+      properties:
+        cause:
+          type:
+            - string
+            - "null"
+        evidence:
+          type:
+            - string
+            - "null"
+        recommendation:
+          type:
+            - string
+            - "null"
+      required:
+        - cause
+        - evidence
+        - recommendation
+      type: object
+    WorklogPerson:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+      type: object
+    WorklogStep:
+      additionalProperties: false
+      properties:
+        access:
+          type:
+            - string
+            - "null"
+        command:
+          type:
+            - string
+            - "null"
+        label:
+          type:
+            - string
+            - "null"
+        output:
+          type:
+            - string
+            - "null"
+      required:
+        - label
+        - access
+        - command
+        - output
+      type: object
+    WorklogTurn:
+      additionalProperties: false
+      properties:
+        answer:
+          $ref: "#/components/schemas/WorklogAnswer"
+        changes:
+          items:
+            $ref: "#/components/schemas/WorklogChange"
+          type:
+            - array
+            - "null"
+        error:
+          $ref: "#/components/schemas/WorklogError"
+        finishedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        kind:
+          enum:
+            - chat
+            - mode_change
+          type: string
+        mode:
+          type: string
+        request:
+          type:
+            - string
+            - "null"
+        requestedBy:
+          type:
+            - string
+            - "null"
+        seq:
+          format: int32
+          type: integer
+        startedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        status:
+          type: string
+        steps:
+          items:
+            $ref: "#/components/schemas/WorklogStep"
+          type:
+            - array
+            - "null"
+      required:
+        - seq
+        - kind
+        - mode
+        - status
+        - requestedBy
+        - request
+        - startedAt
+        - finishedAt
+        - steps
+        - changes
+        - answer
+        - error
+      type: object
   securitySchemes:
     bearer:
       bearerFormat: JWT
@@ -1698,6 +2014,86 @@ paths:
         - bearer: []
         - cookie: []
       summary: 대화 이름 바꾸기
+      tags:
+        - conversation
+  /conversations/{conversationId}/worklog:
+    get:
+      operationId: get-worklog
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: "브라우저 시간대(IANA 이름, 예: Asia/Seoul). Markdown 시각을 이 시간대로 그린다. 없거나 모르면 UTC"
+          explode: false
+          in: query
+          name: tz
+          schema:
+            description: "브라우저 시간대(IANA 이름, 예: Asia/Seoul). Markdown 시각을 이 시간대로 그린다. 없거나 모르면 UTC"
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Worklog"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 작업 기록 (JSON)
+      tags:
+        - conversation
+  /conversations/{conversationId}/worklog/markdown:
+    get:
+      operationId: get-worklog-markdown
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: "브라우저 시간대(IANA 이름, 예: Asia/Seoul). Markdown 시각을 이 시간대로 그린다. 없거나 모르면 UTC"
+          explode: false
+          in: query
+          name: tz
+          schema:
+            description: "브라우저 시간대(IANA 이름, 예: Asia/Seoul). Markdown 시각을 이 시간대로 그린다. 없거나 모르면 UTC"
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 작업 기록 Markdown 파일 내려받기
       tags:
         - conversation
   /inbox:
