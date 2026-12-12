@@ -17,10 +17,10 @@ type Module interface {
 //	도메인        경로                                                         단계   상태
 //	auth          /auth                                                         2      GitHub 로그인·재발급·로그아웃 옮김
 //	user          /users                                                        2      GET /users/me 옮김
-//	team, inbox   /teams, /inbox                                                3
+//	team, inbox   /teams, /inbox                                                3      옮김
 //	cluster       /clusters, /clusters/aws, /clusters/oke, /aws/install/{code},  4·5
 //	              /oke/install/{code}, /oidc/{issuerTeamId}, /internal/clusters
-//	chat          /conversations, /internal/conversations, /internal/runs       6
+//	chat          /conversations, /internal/conversations, /internal/runs       6      /conversations 만들기·목록·상세·이름·삭제 옮김
 //	actionplan    /action-plans                                                 6
 //	report        /reports                                                      6
 //	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6

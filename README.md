@@ -98,8 +98,8 @@ Spring Actuator 와 같은 주소·모양이다. 쿠버네티스 probe(kukie-man
 2. **GitHub 로그인** — GitHub 분 끝. JWT·쿠키·리프레시 세션을 Kotlin 과 같게. `POST /auth/oauth/github`, `POST /auth/refresh`, `DELETE /auth/logout`, `GET /users/me`. 이메일·Google·handoff 는 아직
 3. **팀 · 멤버 · 초대 · 초대함** — 끝. `/teams` 15개, `/inbox` 2개. 초대 메일 발송은 아직 (로그만)
 4. **클러스터 목록** — 끝.
-5. **클러스터 연결** ← 지금. kubeconfig 등록·바꾸기, Kukie OIDC 발급자(discovery·JWKS·토큰) 끝. 다음은 EKS(STS·access entry)·OKE·setup
-6. 나머지 도메인 (대화·실행, Action Plan, 보고서, GitOps, 호스팅, 서빙 …)
+5. **클러스터 연결** — kubeconfig 등록·바꾸기, Kukie OIDC 발급자(discovery·JWKS·토큰) 끝. 다음은 EKS(STS·access entry)·OKE·setup
+6. **나머지 도메인** ← 지금. 대화 `/conversations` 만들기·목록·상세·이름 바꾸기·삭제 끝. 다음은 에이전트 내부 API(`/internal/conversations`, `/internal/runs`), 작업 기록, Action Plan, 보고서, GitOps, 호스팅, 서빙 …
 7. dev 에서 Kotlin 서버와 나란히 띄워 비교
 8. 갈아 끼우기
 

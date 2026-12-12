@@ -31,7 +31,7 @@ func (a testApp) session(t *testing.T, clusterID string, userID uuid.UUID, runSt
 	sid := uuid.Must(uuid.NewV7())
 	_, err := a.pool.Exec(t.Context(), `insert into tbl_chat_session
 		(id, user_id, cluster_id, title, context_name, namespace, cluster_fingerprint, visibility, version, created_at, updated_at)
-		values ($1, $2, $3, 't', 'ctx', 'default', 'fp', 'private', 0, now(), now())`, sid, userID, clusterID)
+		values ($1, $2, $3, 't', 'ctx', 'default', 'fp', 'PRIVATE', 1, now(), now())`, sid, userID, clusterID)
 	require.NoError(t, err)
 	if runStatus == "" {
 		return
