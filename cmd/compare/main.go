@@ -132,6 +132,12 @@ func run() error {
 	kotlinOCI, goOCI := testsupport.StartFakeOCIDomain(), testsupport.StartFakeOCIDomain()
 	defer kotlinOCI.Close()
 	defer goOCI.Close()
+	// 두 가짜 OCI 에 같은 컴파트먼트·OKE 를 둔다. OKE 의 kubeconfig 는 위의 가짜 Kubernetes 를 가리킨다
+	ociEnv := func(f *testsupport.FakeOCIDomain) []string {
+		compare.SetUpFakeOCI(f, kube.URL, kube.CAData)
+		ce, identity, query := f.Endpoints()
+		return []string{"CLUSTER_OCI_CONTAINERENGINEENDPOINT=" + ce, "CLUSTER_OCI_IDENTITYENDPOINT=" + identity, "CLUSTER_OCI_QUERYENDPOINT=" + query}
+	}
 	cipher, err := cluster.NewCipher(credentialKey)
 	if err != nil {
 		return err
@@ -156,12 +162,14 @@ func run() error {
 		"SPRING_DATASOURCE_URL=jdbc:postgresql://"+pg.Host+"/kukie_kotlin", "SPRING_DATASOURCE_USERNAME="+pg.User.Username(),
 		"SPRING_DATASOURCE_PASSWORD="+password, "SPRING_DATA_REDIS_DATABASE=0", "GITHUB_APP_PRIVATE_KEY="+kotlinGH.PEM,
 		"OSS_LLM_BASE_URL="+kotlinLLM.URL+"/v1")...)
+	kotlinCmd.Env = append(kotlinCmd.Env, ociEnv(kotlinOCI)...)
 	goCmd := exec.CommandContext(ctx, *goBin)
 	goCmd.Env = append(os.Environ(), append(common,
 		"DATABASE_URL="+dbURL["kukie_go"], "SPRING_DATA_REDIS_DATABASE=1", "SERVER_PORT="+goPort, "LOG_FORMAT=text",
 		"AUTH_COOKIE_SECURE=false", "API_DOCS_ENABLED=true", "CLUSTER_ALLOW_LOCAL=true", "REPORT_SCHEDULER_ENABLED=false", "GITHUB_APP_SLUG=kukie-gitops-dev",
 		"GITHUB_APP_API_URL="+goGH.URL, "GITHUB_APP_WEB_URL="+goGH.URL, "GITHUB_APP_PRIVATE_KEY="+goGH.PEM,
 		"OSS_LLM_BASE_URL="+goLLM.URL+"/v1")...)
+	goCmd.Env = append(goCmd.Env, ociEnv(goOCI)...)
 	for name, cmd := range map[string]*exec.Cmd{"kotlin": kotlinCmd, "go": goCmd} {
 		f, err := os.Create(*logs + "/" + name + ".log")
 		if err != nil {

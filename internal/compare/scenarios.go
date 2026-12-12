@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/durokukie/kukie-api/internal/testsupport"
 )
 
 // 두 서버에 똑같이 넣는 회원. 이름은 응답에서 <user:admin> 처럼 보인다.
@@ -268,6 +270,87 @@ func Scenario() []Step {
 		Step{Name: "OKE 한 줄로 등록한 클러스터", As: "admin", Method: "GET", Path: "/clusters?teamId={{team}}"},
 	)
 
+	// Oracle 계정 연결. 연결 마치기는 고객 identity domain 주소(idcs-….identity.oraclecloud.com)만 받아 가짜로 돌릴 수 없으니 검사까지만 보고,
+	// 연결은 앞에서 DB 에 넣은 것(insertOKE)을 쓴다. 후보·등록은 서버마다 가짜 OCI(Container Engine·IAM·검색, 서명 확인)를 부른다
+	ociBody := func(change string) string {
+		b := map[string]string{"tenancyId": `"ocid1.tenancy.oc1..aaaaaaaatenancyaaaaaaaaaaaaaaaaaa"`, "homeRegion": `"ap-chuncheon-1"`,
+			"regions": `["ap-chuncheon-1","ap-seoul-1"]`, "domainUrl": `"https://idcs-0123456789abcdef0123456789abcdef.identity.oraclecloud.com:443"`,
+			"compartmentId": `"ocid1.tenancy.oc1..aaaaaaaatenancyaaaaaaaaaaaaaaaaaa"`, "serviceUserId": `"ocid1.user.oc1..aaaaaaaauseraaaaaaaaaaaaaaaaaaaa"`,
+			"clientId": `"0123456789abcdef0123456789abcdef"`, "clientSecret": `"idcscs-test-secret-value"`, "trustId": `"fedcba9876543210fedcba9876543210"`}
+		for _, kv := range strings.Split(change, ";") {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				if v == "" {
+					delete(b, k)
+				} else {
+					b[k] = v
+				}
+			}
+		}
+		parts := []string{}
+		for _, k := range []string{"tenancyId", "homeRegion", "regions", "domainUrl", "compartmentId", "serviceUserId", "clientId", "clientSecret", "trustId"} {
+			if v, ok := b[k]; ok {
+				parts = append(parts, `"`+k+`":`+v)
+			}
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	manyRegions := make([]string, 61)
+	for i := range manyRegions {
+		manyRegions[i] = fmt.Sprintf(`"ap-r%c-1"`, 'a'+i%26) // 모양만 맞으면 된다 (중복은 거르기 전에 센다)
+	}
+	register := func(region, clusterID, namespace, name string) string {
+		return `{"region":"` + region + `","clusterId":"` + clusterID + `","namespace":"` + namespace + `","name":"` + name + `"}`
+	}
+	add(
+		Step{Name: "OCI 연결 명령: 팀원은 못 만듦", As: "bob", Method: "POST", Path: "/clusters/oci/install-code", Body: `{"teamId":"{{team}}"}`},
+		Step{Name: "OCI 연결 명령: teamId 없음", As: "admin", Method: "POST", Path: "/clusters/oci/install-code", Body: `{}`},
+		Step{Name: "OCI 연결 이름 가리기", Hook: maskOCIResourceName},
+		Step{Name: "OCI 연결 명령 만들기", As: "admin", Method: "POST", Path: "/clusters/oci/install-code", Body: `{"teamId":"{{team}}"}`, Save: map[string]string{"ociCode": "code"}},
+		Step{Name: "OCI 스크립트 (공개)", Method: "GET", Path: "/oci/install/{{ociCode}}/script"},
+		Step{Name: "OCI 스크립트: 없는 코드", Method: "GET", Path: "/oci/install/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/script"},
+		Step{Name: "OCI 마치기: 본문 null", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: `null`},
+		Step{Name: "OCI 마치기: trustId 없음", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody("trustId=")},
+		Step{Name: "OCI 마치기: identity domain 주소 아님", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`domainUrl="https://evil.example.com"`)},
+		Step{Name: "OCI 마치기: http identity domain", Method: "POST", Path: "/oci/install/{{ociCode}}/complete",
+			Body: ociBody(`domainUrl="http://idcs-0123456789abcdef0123456789abcdef.identity.oraclecloud.com"`)},
+		Step{Name: "OCI 마치기: 테넌시 OCID 아님", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`tenancyId="ocid1.compartment.oc1..aaaaaaaaaaaaaaaaaaaaaaaaaaaa"`)},
+		Step{Name: "OCI 마치기: regions 비었음", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`regions=[]`)},
+		Step{Name: "OCI 마치기: regions 61개", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`regions=[` + strings.Join(manyRegions, ",") + `]`)},
+		Step{Name: "OCI 마치기: clientSecret 공백", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`clientSecret="has space in it"`)},
+		Step{Name: "OCI 마치기: 없는 코드", Method: "POST", Path: "/oci/install/short/complete", Body: ociBody("")},
+		Step{Name: "OCI 마치기: 리전 꼴 틀림", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`regions=["ap-chuncheon-1","evil.com/x"]`)},
+		Step{Name: "OCI 마치기: 홈 리전이 목록 밖", Method: "POST", Path: "/oci/install/{{ociCode}}/complete", Body: ociBody(`regions=["ap-seoul-1"]`)},
+		Step{Name: "OCI 지우기 스크립트 (공개)", Method: "GET", Path: "/oci/uninstall/kukie-0123456789ab/script"},
+		Step{Name: "OCI 지우기 스크립트: 이름 틀림", Method: "GET", Path: "/oci/uninstall/other-name/script"},
+		Step{Name: "OCI 연결 목록", As: "admin", Method: "GET", Path: "/clusters/oci/connections?teamId={{team}}", Save: map[string]string{"ociConn": "0.id"}},
+		Step{Name: "OCI 연결 목록: 팀원", As: "bob", Method: "GET", Path: "/clusters/oci/connections?teamId={{team}}"},
+		Step{Name: "OCI 연결 목록: teamId 없음", As: "admin", Method: "GET", Path: "/clusters/oci/connections"},
+		Step{Name: "OKE 후보", As: "admin", Method: "GET", Path: "/clusters/oci/connections/{{ociConn}}/candidates"},
+		Step{Name: "OKE 후보: 팀원", As: "bob", Method: "GET", Path: "/clusters/oci/connections/{{ociConn}}/candidates"},
+		Step{Name: "OKE 후보: 남의 연결", As: "carol", Method: "GET", Path: "/clusters/oci/connections/{{ociConn}}/candidates"},
+		Step{Name: "OKE 후보: uuid 아님", As: "admin", Method: "GET", Path: "/clusters/oci/connections/abc/candidates"},
+		Step{Name: "OKE 등록: 구독 안 한 리전", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("us-ashburn-1", compareOKEID, "default", "oke2")},
+		Step{Name: "OKE 등록: kube-system", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", compareOKEID, "kube-system", "oke2")},
+		Step{Name: "OKE 등록: OCID 아님", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", "ocid1.cluster.oc1.ap-chuncheon-1.compare", "default", "oke2")},
+		Step{Name: "OKE 등록: 이름 공백", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", compareOKEID, "default", "  ")},
+		Step{Name: "OKE 등록: region 없음", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: `{"clusterId":"` + compareOKEID + `","namespace":"default","name":"oke2"}`},
+		Step{Name: "OKE 등록: 이름 겹침", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", compareOKEID, "default", " oke ")},
+		Step{Name: "OKE 등록: 없는 클러스터", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", "ocid1.cluster.oc1.ap-chuncheon-1.aaaaaaaamissingaaaaaaaaaaa", "default", "oke2")},
+		Step{Name: "OKE 등록: 아직 만드는 중", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", compareCreatingID, "default", "oke2")},
+		Step{Name: "OKE 등록: 팀원", As: "bob", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", compareOKEID, "default", "oke2")},
+		Step{Name: "OKE 등록", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register(" ap-chuncheon-1 ", compareOKEID, " default ", " oke2 "), Save: map[string]string{"oke2": "id"}},
+		Step{Name: "OKE 등록: 같은 대상", As: "admin", Method: "POST", Path: "/clusters/oci/connections/{{ociConn}}/clusters", Body: register("ap-chuncheon-1", compareOKEID, "default", "oke3")},
+		Step{Name: "OKE 후보 (등록 뒤)", As: "admin", Method: "GET", Path: "/clusters/oci/connections/{{ociConn}}/candidates"},
+		Step{Name: "OCI 토큰 교환 횟수 (등록 뒤)", Inspect: func(t *Target) any { return t.OCI.Exchanges() }},
+		Step{Name: "OCI 서명 틀린 호출", Inspect: func(t *Target) any { return t.OCI.BadSignatures() }},
+		Step{Name: "OCI 연결 해제: 팀원", As: "bob", Method: "DELETE", Path: "/clusters/oci/connections/{{ociConn}}"},
+		Step{Name: "OCI 연결 해제", As: "admin", Method: "DELETE", Path: "/clusters/oci/connections/{{ociConn}}"},
+		Step{Name: "OCI 연결 해제 뒤 OKE 연결 정보", As: "agent:admin", Method: "GET", Path: "/internal/clusters/{{oke2}}/connection"},
+		Step{Name: "OCI 연결 해제 뒤 목록", As: "admin", Method: "GET", Path: "/clusters/oci/connections?teamId={{team}}"},
+		Step{Name: "OCI 연결 해제 뒤 후보", As: "admin", Method: "GET", Path: "/clusters/oci/connections/{{ociConn}}/candidates"},
+		Step{Name: "OCI 연결 해제 두 번", As: "admin", Method: "DELETE", Path: "/clusters/oci/connections/{{ociConn}}"},
+	)
+
 	// GitOps
 	add(
 		Step{Name: "GitHub App 상태 없음", As: "bob", Method: "GET", Path: "/teams/{{team}}/github-app"},
@@ -406,6 +489,43 @@ const LLMAnswer = `{"summary": "비교용 요약. 변경과 조사를 묶음.", 
 
 // llmRequests 는 앞 단계 뒤로 가짜 모델이 받은 요청들이다. 서버마다 보고서 하나에 한 번씩 물어야 한다.
 func llmRequests(t *Target) any { return t.LLM.Take() }
+
+// 가짜 OCI 에 둔 OKE (cmd/compare 가 두 서버의 가짜에 똑같이 넣는다). 등록 요청은 OCID 모양을 보므로 끝이 20자 이상이다
+const (
+	compareOKEID      = "ocid1.cluster.oc1.ap-chuncheon-1.aaaaaaaacompareaaaaaaaaaaa"
+	compareCreatingID = "ocid1.cluster.oc1.ap-chuncheon-1.aaaaaaaacreatingaaaaaaaaaa"
+)
+
+// SetUpFakeOCI 는 비교 잡의 가짜 OCI 에 컴파트먼트·OKE 를 둔다. insertOKE 의 연결(범위 ocid1.compartment.oc1..compare)이 이것을 본다.
+func SetUpFakeOCI(f *testsupport.FakeOCIDomain, kubeServer, kubeCA string) {
+	f.SetKubernetes(kubeServer, kubeCA)
+	f.AddCompartment("ocid1.compartment.oc1..compare", "compare", "")
+	f.AddCompartment("ocid1.compartment.oc1..comparechild", "compare-child", "ocid1.compartment.oc1..compare")
+	f.SetSearch("ap-chuncheon-1", "ocid1.compartment.oc1..compare")
+	for _, c := range []testsupport.FakeOKECluster{
+		{ID: "ocid1.cluster.oc1.ap-chuncheon-1.compare", Name: "compare-oke", Public: true},
+		{ID: compareOKEID, Name: "compare-oke-2", Public: true},
+		{ID: compareCreatingID, Name: "compare-new", State: "CREATING"},
+		{ID: "ocid1.cluster.oc1.ap-chuncheon-1.aaaaaaaaprivateaaaaaaaaaaa", Name: "compare-private", Compartment: "ocid1.compartment.oc1..comparechild"},
+	} {
+		c.Region = "ap-chuncheon-1"
+		if c.Compartment == "" {
+			c.Compartment = "ocid1.compartment.oc1..compare"
+		}
+		f.AddCluster(c)
+	}
+}
+
+// maskOCIResourceName 은 팀 id 로 만든 고객 테넌시 이름(kukie-<끝 12자리>)을 두 서버에서 같은 글자로 바꾼다.
+func maskOCIResourceName(_ context.Context, t *Target) error {
+	team, err := uuid.Parse(t.Vars["team"])
+	if err != nil {
+		return err
+	}
+	hex := strings.ReplaceAll(team.String(), "-", "")
+	t.Replace["kukie-"+hex[len(hex)-12:]] = "kukie-<team>"
+	return nil
+}
 
 // insertOKE 는 이 서버의 DB 에 Oracle 계정 연결과 OKE 클러스터를 바로 넣는다 (OKE 등록 흐름은 아직 옮기지 않았다).
 // 클러스터의 API 서버·CA 는 앞에서 등록한 Prometheus 클러스터의 것(가짜 Kubernetes API)을 쓴다. 팀·주소·namespace 는 하나만이라 namespace 를 바꾼다.

@@ -1,10 +1,15 @@
 package oidc
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -30,9 +35,11 @@ type Issuer struct {
 	base string // 예: https://durokukie.com/oidc
 	keys *Keys
 	// ociKeys 는 OCI 에 낼 토큰만 따로 서명하는 키다 (CLUSTER_OCI_SIGNINGKEY). nil 이면 keys 로 서명한다.
-	ociKeys  *Keys
-	lifetime time.Duration
-	now      func() time.Time
+	ociKeys *Keys
+	// ociCertificate 는 고객 신뢰 설정에 올릴 인증서(base64 DER)다. CERTIFICATE 방식이 아니면 "".
+	ociCertificate string
+	lifetime       time.Duration
+	now            func() time.Time
 }
 
 // NewIssuer 를 만든다. base 는 발급자 주소의 앞부분이다 (끝의 / 는 뗀다).
@@ -52,6 +59,36 @@ func (i *Issuer) WithOCIKeys(k *Keys) *Issuer {
 	i.ociKeys = k
 	return i
 }
+
+// WithOCICertificate 는 고객 테넌시의 신뢰 설정이 공개 키를 JWKS 주소 대신 인증서로 받게 한다 (Kotlin cluster.oci.trust-key-mode=CERTIFICATE).
+// 인증서가 OCI 토큰 서명 키와 짝이 아니면 뜨지 않는다 — 고객 신뢰 설정에 올려도 토큰 교환이 모두 실패한다.
+func (i *Issuer) WithOCICertificate(certificatePEM string) error {
+	block, _ := pem.Decode([]byte(certificatePEM))
+	if block == nil {
+		return errors.New("cluster.oci.signing-certificate 를 읽지 못했다 (X.509 PEM 이어야 한다)")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("cluster.oci.signing-certificate 를 읽지 못했다 (X.509 PEM 이어야 한다): %w", err)
+	}
+	keys := i.keys
+	if i.ociKeys != nil {
+		keys = i.ociKeys
+	}
+	want, err1 := x509.MarshalPKIXPublicKey(keys.signer.Public())
+	got, err2 := x509.MarshalPKIXPublicKey(cert.PublicKey)
+	if err1 != nil || err2 != nil || !bytes.Equal(want, got) {
+		return errors.New("cluster.oci.signing-certificate 의 공개 키가 OCI 토큰 서명 키와 다르다")
+	}
+	i.ociCertificate = base64.StdEncoding.EncodeToString(cert.Raw)
+	return nil
+}
+
+// OCIPublicCertificate 는 고객 테넌시의 신뢰 설정에 올릴 인증서(base64 DER)다. CERTIFICATE 방식이 아니면 "".
+func (i *Issuer) OCIPublicCertificate() string { return i.ociCertificate }
+
+// JWKSURL 은 그 팀 발급자의 JWKS 주소다.
+func (i *Issuer) JWKSURL(teamID uuid.UUID) string { return i.URL(teamID) + "/" + jwksPath }
 
 // IssueForOCI 는 OCI 토큰 교환(Identity Propagation Trust)에 낼 토큰이다. 대상(aud)은 고객의 identity domain 주소다.
 func (i *Issuer) IssueForOCI(teamID uuid.UUID, domainURL string) (string, error) {

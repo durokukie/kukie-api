@@ -85,6 +85,67 @@ func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (T
 	return i, err
 }
 
+const createOKECluster = `-- name: CreateOKECluster :one
+insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+                         context_name, default_namespace, fingerprint, status, access_level, created_at, updated_at)
+values ($1, $2, $3, $4, 'OKE', $5, $6, false, $7, $8, $9, $10, 'disconnected', 'full', $11, $11)
+returning id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at
+`
+
+type CreateOKEClusterParams struct {
+	ID               uuid.UUID
+	TeamID           uuid.UUID
+	RegisteredBy     uuid.UUID
+	Name             string
+	ApiServer        string
+	CaData           *string
+	Credential       string
+	ContextName      string
+	DefaultNamespace string
+	Fingerprint      string
+	CreatedAt        time.Time
+}
+
+// Oracle 계정 연결로 등록한 OKE (Kotlin RegisterOkeClusterService). 권한은 IAM 정책이 곧 클러스터 관리자라 full 이다.
+func (q *Queries) CreateOKECluster(ctx context.Context, arg CreateOKEClusterParams) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, createOKECluster,
+		arg.ID,
+		arg.TeamID,
+		arg.RegisteredBy,
+		arg.Name,
+		arg.ApiServer,
+		arg.CaData,
+		arg.Credential,
+		arg.ContextName,
+		arg.DefaultNamespace,
+		arg.Fingerprint,
+		arg.CreatedAt,
+	)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
+}
+
 const deleteActionPlansByCluster = `-- name: DeleteActionPlansByCluster :exec
 delete from tbl_action_plan where run_id in (
     select r.id from tbl_chat_run r where r.session_id in (select s.id from tbl_chat_session s where s.cluster_id = $1))
@@ -141,6 +202,22 @@ select exists(
 
 func (q *Queries) ExistsActiveRunInSessions(ctx context.Context, sessionIds []uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, existsActiveRunInSessions, sessionIds)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const existsClusterName = `-- name: ExistsClusterName :one
+select exists(select 1 from tbl_cluster where team_id = $1 and name = $2)
+`
+
+type ExistsClusterNameParams struct {
+	TeamID uuid.UUID
+	Name   string
+}
+
+func (q *Queries) ExistsClusterName(ctx context.Context, arg ExistsClusterNameParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsClusterName, arg.TeamID, arg.Name)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -210,6 +287,55 @@ select id, team_id, registered_by, name, provider, api_server, ca_data, insecure
 
 func (q *Queries) ListClustersByTeam(ctx context.Context, teamID uuid.UUID) ([]TblCluster, error) {
 	rows, err := q.db.Query(ctx, listClustersByTeam, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TblCluster{}
+	for rows.Next() {
+		var i TblCluster
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.RegisteredBy,
+			&i.Name,
+			&i.Provider,
+			&i.ApiServer,
+			&i.CaData,
+			&i.Insecure,
+			&i.Credential,
+			&i.ContextName,
+			&i.DefaultNamespace,
+			&i.Fingerprint,
+			&i.Status,
+			&i.LastCheckedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.HasGpu,
+			&i.AccessLevel,
+			&i.AccessLevelFailedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClustersByTeamAndProvider = `-- name: ListClustersByTeamAndProvider :many
+select id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at from tbl_cluster where team_id = $1 and provider = $2 order by created_at
+`
+
+type ListClustersByTeamAndProviderParams struct {
+	TeamID   uuid.UUID
+	Provider string
+}
+
+func (q *Queries) ListClustersByTeamAndProvider(ctx context.Context, arg ListClustersByTeamAndProviderParams) ([]TblCluster, error) {
+	rows, err := q.db.Query(ctx, listClustersByTeamAndProvider, arg.TeamID, arg.Provider)
 	if err != nil {
 		return nil, err
 	}

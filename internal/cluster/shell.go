@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"regexp"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -88,13 +90,37 @@ func firstViolation(checks ...validate.Check) *ShellOutput {
 	return nil
 }
 
-// ShellHandler 는 로그인 없이 연결 코드로만 여는 /oke/install/{code} 다 (Kotlin OkeInstallController).
+// ShellHandler 는 로그인 없이 연결 코드로만 여는 /oke/install/{code}, /oci/install/{code} 와 지우기 스크립트 /oci/uninstall/{name} 이다
+// (Kotlin OkeInstallController, OciInstallController, OciUninstallController).
 type ShellHandler struct {
 	install *InstallService
+	oci     *OCIService
 }
 
 // NewShellHandler 를 만든다.
-func NewShellHandler(install *InstallService) *ShellHandler { return &ShellHandler{install: install} }
+func NewShellHandler(install *InstallService, oci *OCIService) *ShellHandler {
+	return &ShellHandler{install: install, oci: oci}
+}
+
+type uninstallPath struct {
+	Name string `path:"name" doc:"연결 해제가 준 이름 (kukie-<12자리 hex>)"`
+}
+
+// completeOCIBody 는 Kotlin CompleteOciInstallRequest 다. clientSecret 은 응답·로그에 내지 않는다.
+type completeOCIBody struct {
+	TenancyID     *string   `json:"tenancyId" doc:"테넌시 OCID"`
+	HomeRegion    *string   `json:"homeRegion"`
+	Regions       *[]string `json:"regions" doc:"구독한 리전 (60개까지)"`
+	DomainURL     *string   `json:"domainUrl" doc:"Default identity domain 주소 (https://idcs-….identity.oraclecloud.com)"`
+	CompartmentID *string   `json:"compartmentId" doc:"범위. 테넌시 전체면 테넌시 OCID"`
+	ServiceUserID *string   `json:"serviceUserId"`
+	ClientID      *string   `json:"clientId"`
+	ClientSecret  *string   `json:"clientSecret"`
+	TrustID       *string   `json:"trustId"`
+}
+
+// ociNotReady 는 방금 만든 신뢰 설정·정책이 아직 퍼지지 않았을 때 503 과 함께 앞에 붙이는 문구다. 503 이면 스크립트의 curl 이 다시 부른다.
+const ociNotReady = "방금 만든 설정이 아직 OCI 에 퍼지지 않았을 수 있습니다(몇십 초 걸립니다)."
 
 // InstallCodePath 는 {code} 경로다. 다른 입력에 끼워 넣으므로 공개 타입이다 (Huma 는 끼워 넣은 비공개 타입의 칸을 읽지 않는다).
 type InstallCodePath struct {
@@ -123,6 +149,98 @@ func (h *ShellHandler) Register(api huma.API) {
 		Description: "스크립트가 만든 ServiceAccount 토큰 kubeconfig({kubeconfig, clusterName})로 코드를 만든 팀 관리자의 이름으로 등록한다. " +
 			"답과 오류는 셸이 읽을 한 줄 글(text/plain)이다."}, h.completeOKE)
 	jsonRawBody(api, "/oke/install/{code}/complete", completeOKEBody{}, "CompleteOKEBody")
+
+	huma.Register(api, huma.Operation{OperationID: "get-oci-install-script", Method: http.MethodGet, Path: "/oci/install/{code}/script",
+		Summary: "OCI Cloud Shell 한 줄: Oracle 계정 연결 스크립트 받기 (공개)", Tags: []string{"cluster"},
+		Description: "이 코드의 공개 API 주소, 고객 테넌시에 만들 이름, 팀 OIDC 발급자·sub, 공개 키를 얻을 곳을 채운 bash 스크립트(text/plain). " +
+			"코드가 없거나 만료됐으면 그 상태 코드와 함께 까닭을 찍고 실패하는 짧은 스크립트를 준다."}, h.ociScript)
+	huma.Register(api, huma.Operation{OperationID: "complete-oci-install", Method: http.MethodPost, Path: "/oci/install/{code}/complete",
+		Summary: "OCI Cloud Shell 한 줄: Oracle 계정 연결 마치기 (공개)", Tags: []string{"cluster"},
+		Description: "스크립트가 만든 테넌시 설정을 받아 Kukie 가 실제로 토큰을 맞바꾸고 OKE 목록을 읽어 본 뒤 저장한다. 아직 퍼지지 않아 거절되면 503 이라 " +
+			"스크립트의 curl 이 다시 부른다. 한 코드로 60번까지. 답과 오류는 셸이 읽을 한 줄 글(text/plain)이다."}, h.completeOCI)
+	jsonRawBody(api, "/oci/install/{code}/complete", completeOCIBody{}, "CompleteOCIBody")
+	huma.Register(api, huma.Operation{OperationID: "get-oci-uninstall-script", Method: http.MethodGet, Path: "/oci/uninstall/{name}/script",
+		Summary: "OCI Cloud Shell 한 줄: Oracle 계정 연결 지우기 스크립트 (공개)", Tags: []string{"cluster"},
+		Description: "연결 해제가 준 이름의 신뢰 설정·기밀 앱·IAM 정책·그룹·서비스 사용자를 지우는 bash 스크립트(text/plain). 이름 꼴이 틀리면 404 와 " +
+			"함께 까닭을 찍고 실패하는 짧은 스크립트를 준다."}, h.ociUninstall)
+}
+
+func (h *ShellHandler) ociScript(ctx context.Context, in *InstallCodePath) (*ShellOutput, error) {
+	return scriptOutput(h.oci.Script(ctx, in.Code))
+}
+
+func (h *ShellHandler) ociUninstall(_ context.Context, in *uninstallPath) (*ShellOutput, error) {
+	if !ociResourceName.MatchString(in.Name) {
+		return &ShellOutput{Status: http.StatusNotFound, ContentType: textPlain, CacheControl: "no-store",
+			Body: []byte(FailureScript("Kukie: Kukie 가 만든 이름이 아닙니다. Kukie 화면이 준 명령을 그대로 붙여 넣어 주세요."))}, nil
+	}
+	script, err := RenderOCIUninstallScript(in.Name)
+	if err != nil {
+		return nil, err
+	}
+	return &ShellOutput{Status: http.StatusOK, ContentType: textPlain, CacheControl: "no-store", Body: []byte(script)}, nil
+}
+
+func (h *ShellHandler) completeOCI(ctx context.Context, in *shellCompleteInput) (*ShellOutput, error) {
+	var b completeOCIBody
+	if out := readShellJSON(in.RawBody, &b); out != nil {
+		return out, nil
+	}
+	var regions []string
+	if b.Regions != nil {
+		regions = *b.Regions
+	}
+	// Kotlin CompleteOciInstallRequest 의 칸 순서: @NotNull(message) 다음 @Pattern(message). regions 는 @NotEmpty·@Size(max = 60)
+	if out := firstViolation(
+		notNull(b.TenancyID, "tenancyId 가 필요합니다."), patternPtr(b.TenancyID, ociTenancyPattern, "tenancyId 가 테넌시 OCID 가 아닙니다."),
+		notNull(b.HomeRegion, "homeRegion 이 필요합니다."), patternPtr(b.HomeRegion, ociRegionPattern, "homeRegion 이 OCI 리전이 아닙니다."),
+		check(len(regions) == 0, "regions 가 필요합니다."), check(len(regions) > 60, "regions 가 너무 많습니다."),
+		notNull(b.DomainURL, "domainUrl 이 필요합니다."), patternPtr(b.DomainURL, ociDomainPattern, "domainUrl 이 OCI identity domain 주소가 아닙니다."),
+		notNull(b.CompartmentID, "compartmentId 가 필요합니다."),
+		patternPtr(b.CompartmentID, ociCompartmentPattern, "compartmentId 가 테넌시나 컴파트먼트 OCID 가 아닙니다."),
+		notNull(b.ServiceUserID, "serviceUserId 가 필요합니다."), patternPtr(b.ServiceUserID, ociUserPattern, "serviceUserId 가 사용자 OCID 가 아닙니다."),
+		notNull(b.ClientID, "clientId 가 필요합니다."), patternPtr(b.ClientID, ociSCIMPattern, "clientId 형식이 올바르지 않습니다."),
+		notNull(b.ClientSecret, "clientSecret 이 필요합니다."), patternPtr(b.ClientSecret, ociSecretPattern, "clientSecret 형식이 올바르지 않습니다."),
+		notNull(b.TrustID, "trustId 가 필요합니다."), patternPtr(b.TrustID, ociSCIMPattern, "trustId 형식이 올바르지 않습니다."),
+	); out != nil {
+		return out, nil
+	}
+	settings := OCISettings{TenancyID: *b.TenancyID, HomeRegion: *b.HomeRegion, Regions: distinct(regions),
+		DomainURL:     strings.TrimSuffix(strings.TrimSuffix(*b.DomainURL, "/"), ":443"),
+		CompartmentID: *b.CompartmentID, ServiceUserID: *b.ServiceUserID, ClientID: *b.ClientID, TrustID: *b.TrustID, clientSecret: *b.ClientSecret}
+	text, err := h.oci.Complete(ctx, in.Code, settings)
+	if err != nil {
+		return shellError(err, func(e *apperr.Error) (int, string, bool) {
+			if e.Code == "OCI_TOKEN_EXCHANGE_FAILED" || e.Code == "OCI_ACCESS_DENIED" {
+				return http.StatusServiceUnavailable, ociNotReady + " " + e.Message, true
+			}
+			return 0, "", false
+		})
+	}
+	return shellLine(http.StatusOK, text), nil
+}
+
+// notNull 은 @NotNull(message) 다.
+func notNull[T any](v *T, message string) validate.Check {
+	if v == nil {
+		return validate.Check(message)
+	}
+	return ""
+}
+
+// patternPtr 는 @Pattern(regexp, message) 다. null 은 보지 않는다.
+func patternPtr(s *string, re *regexp.Regexp, message string) validate.Check {
+	if s == nil {
+		return ""
+	}
+	return validate.Matches(*s, re, message)
+}
+
+func check(failed bool, message string) validate.Check {
+	if failed {
+		return validate.Check(message)
+	}
+	return ""
 }
 
 // jsonRawBody 는 RawBody 로 받는 POST 의 본문을 필수에서 빼고, 설명서에는 JSON 본문 모양(body)을 적는다.

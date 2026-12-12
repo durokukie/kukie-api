@@ -78,3 +78,16 @@ update tbl_cluster set status = $2, last_checked_at = $3, updated_at = $4 where 
 
 -- name: UpdateClusterGpu :one
 update tbl_cluster set has_gpu = $2, updated_at = $3 where id = $1 returning *;
+
+-- name: ExistsClusterName :one
+select exists(select 1 from tbl_cluster where team_id = $1 and name = $2);
+
+-- name: ListClustersByTeamAndProvider :many
+select * from tbl_cluster where team_id = $1 and provider = $2 order by created_at;
+
+-- name: CreateOKECluster :one
+-- Oracle 계정 연결로 등록한 OKE (Kotlin RegisterOkeClusterService). 권한은 IAM 정책이 곧 클러스터 관리자라 full 이다.
+insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+                         context_name, default_namespace, fingerprint, status, access_level, created_at, updated_at)
+values ($1, $2, $3, $4, 'OKE', $5, $6, false, $7, $8, $9, $10, 'disconnected', 'full', $11, $11)
+returning *;

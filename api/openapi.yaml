@@ -93,6 +93,62 @@ components:
         - createdAt
         - updatedAt
       type: object
+    CompleteOCIBody:
+      additionalProperties: false
+      properties:
+        clientId:
+          type:
+            - string
+            - "null"
+        clientSecret:
+          type:
+            - string
+            - "null"
+        compartmentId:
+          description: 범위. 테넌시 전체면 테넌시 OCID
+          type:
+            - string
+            - "null"
+        domainUrl:
+          description: Default identity domain 주소 (https://idcs-….identity.oraclecloud.com)
+          type:
+            - string
+            - "null"
+        homeRegion:
+          type:
+            - string
+            - "null"
+        regions:
+          description: 구독한 리전 (60개까지)
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        serviceUserId:
+          type:
+            - string
+            - "null"
+        tenancyId:
+          description: 테넌시 OCID
+          type:
+            - string
+            - "null"
+        trustId:
+          type:
+            - string
+            - "null"
+      required:
+        - tenancyId
+        - homeRegion
+        - regions
+        - domainUrl
+        - compartmentId
+        - serviceUserId
+        - clientId
+        - clientSecret
+        - trustId
+      type: object
     CompleteOKEBody:
       additionalProperties: false
       properties:
@@ -870,6 +926,15 @@ components:
         - id
         - name
       type: object
+    IssueOCIInputBody:
+      additionalProperties: true
+      properties:
+        teamId:
+          format: uuid
+          type: string
+      required:
+        - teamId
+      type: object
     IssueOKEInputBody:
       additionalProperties: true
       properties:
@@ -1050,6 +1115,134 @@ components:
         - refreshToken
         - signedUp
       type: object
+    OCIConnectionResponse:
+      additionalProperties: false
+      properties:
+        compartmentId:
+          description: Kukie 에 준 범위. 테넌시 전체면 테넌시 OCID 다
+          type: string
+        connectedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        domainUrl:
+          type: string
+        homeRegion:
+          type: string
+        id:
+          type: string
+        regions:
+          description: OKE 후보를 찾는 리전(테넌시가 구독한 리전)
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        resourceName:
+          description: 고객 테넌시에 만든 사용자·그룹·정책·앱·신뢰 설정의 이름
+          type: string
+        tenancyId:
+          type: string
+        wholeTenancy:
+          type: boolean
+      required:
+        - id
+        - tenancyId
+        - homeRegion
+        - regions
+        - compartmentId
+        - wholeTenancy
+        - domainUrl
+        - resourceName
+        - connectedAt
+      type: object
+    OCIDisconnectionResponse:
+      additionalProperties: false
+      properties:
+        cloudShellUrl:
+          type: string
+        resourceName:
+          type: string
+        uninstallCommand:
+          description: 고객이 OCI Cloud Shell 에서 Kukie 가 만든 것(신뢰 설정·앱·정책·그룹·사용자)을 지우는 한 줄 명령
+          type: string
+      required:
+        - uninstallCommand
+        - resourceName
+        - cloudShellUrl
+      type: object
+    OCIInstallCodeResponse:
+      additionalProperties: false
+      properties:
+        cloudShellUrl:
+          description: 명령을 붙여 넣을 OCI 콘솔 Cloud Shell 주소
+          type: string
+        code:
+          description: 연결 코드. 명령에 이미 들어 있다
+          type: string
+        command:
+          description: 고객이 OCI Cloud Shell 에 붙여 넣을 한 줄 명령(bash)
+          type: string
+        expiresAt:
+          description: 코드가 만료되는 때(UTC). 지나면 명령을 다시 만든다
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        resourceName:
+          description: 고객 테넌시에 만드는 사용자·그룹·정책·앱·신뢰 설정의 이름
+          type: string
+      required:
+        - code
+        - command
+        - expiresAt
+        - cloudShellUrl
+        - resourceName
+      type: object
+    OKEClusterCandidateResponse:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        compartmentId:
+          type: string
+        compartmentName:
+          description: 읽지 못했으면 null
+          type:
+            - string
+            - "null"
+        kubernetesVersion:
+          type:
+            - string
+            - "null"
+        lifecycleState:
+          type: string
+        name:
+          type: string
+        publicEndpoint:
+          description: 공개 API 엔드포인트가 있는지. 없으면 Kukie 가 닿지 못할 수 있다
+          type: boolean
+        region:
+          type: string
+        registeredAs:
+          description: 이 팀에 이미 등록했으면 그 Kukie 클러스터 이름들
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - clusterId
+        - name
+        - region
+        - compartmentId
+        - compartmentName
+        - kubernetesVersion
+        - publicEndpoint
+        - lifecycleState
+        - registeredAs
+      type: object
     OKEInstallCodeResponse:
       additionalProperties: false
       properties:
@@ -1222,6 +1415,27 @@ components:
         - kubeconfig
         - name
         - teamId
+      type: object
+    RegisterOKEInputBody:
+      additionalProperties: true
+      properties:
+        clusterId:
+          description: OKE 클러스터 OCID
+          type: string
+        name:
+          description: Kukie 에 보일 이름 (100자 이하)
+          type: string
+        namespace:
+          description: 기본 namespace
+          type: string
+        region:
+          description: 연결이 구독한 리전
+          type: string
+      required:
+        - region
+        - clusterId
+        - namespace
+        - name
       type: object
     RenameConversationInputBody:
       additionalProperties: true
@@ -3130,6 +3344,170 @@ paths:
       summary: 고객이 클러스터 API 허용 목록에 넣을 Kukie 나가는 주소
       tags:
         - cluster
+  /clusters/oci/connections:
+    get:
+      description: 연결한 테넌시마다 홈 리전·구독 리전·범위·identity domain 주소를 준다. client secret 은 주지 않는다. 팀 관리자만.
+      operationId: get-oci-connections
+      parameters:
+        - explode: false
+          in: query
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/OCIConnectionResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀의 Oracle 계정 연결 목록
+      tags:
+        - cluster
+  /clusters/oci/connections/{connectionId}:
+    delete:
+      description: Kukie 쪽 연결(client secret 포함)을 지우고, 고객이 Kukie 가 만든 것을 지울 한 줄 명령(uninstallCommand)을 준다. 등록한 OKE 는 남고 같은 테넌시를 다시 연결할 때까지 연결하면 409(OCI_CONNECTION_MISSING)다. 팀 관리자만.
+      operationId: disconnect-oci-connection
+      parameters:
+        - in: path
+          name: connectionId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OCIDisconnectionResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: Oracle 계정 연결 해제
+      tags:
+        - cluster
+  /clusters/oci/connections/{connectionId}/candidates:
+    get:
+      description: 구독한 모든 리전에서 범위 안의 ACTIVE OKE 를 찾는다. 이미 등록했으면 registeredAs 에 Kukie 이름이 있다. 팀 관리자만.
+      operationId: get-oke-candidates
+      parameters:
+        - in: path
+          name: connectionId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/OKEClusterCandidateResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: Oracle 계정의 OKE 후보
+      tags:
+        - cluster
+  /clusters/oci/connections/{connectionId}/clusters:
+    post:
+      description: 요청마다 OCI 세션 키로 서명한 짧은 토큰을 쓴다. 등록 전에 그 토큰으로 기본 namespace 를 읽어 본다 — 닿지 못하면 502(CLUSTER_API_UNREACHABLE), 권한이 아직 퍼지지 않았으면 409(OKE_ACCESS_PENDING). 팀 관리자만.
+      operationId: register-oke-cluster
+      parameters:
+        - in: path
+          name: connectionId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterOKEInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterResponse"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: Oracle 계정으로 OKE 등록
+      tags:
+        - cluster
+  /clusters/oci/install-code:
+    post:
+      description: 1회용 연결 코드(1시간)와 테넌시·identity domain 관리자가 OCI Cloud Shell 에 붙여 넣을 한 줄 명령을 준다. 스크립트는 resourceName 이름으로 서비스 사용자·그룹·IAM 정책·기밀 앱·Identity Propagation Trust 를 만든 뒤 연결을 마친다. 팀 관리자만.
+      operationId: issue-oci-install-code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueOCIInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OCIInstallCodeResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: Oracle 계정 연결 명령 만들기
+      tags:
+        - cluster
   /clusters/oke/install-code:
     post:
       description: 고른 권한·기본 namespace·표시 이름(선택)을 담은 1회용 연결 코드(1시간)와 고객이 OCI Cloud Shell 에 붙여 넣을 한 줄 명령을 준다. 같은 팀에서 같은 관리자가 다시 만들면 앞 코드는 못 쓴다. 팀 관리자만.
@@ -4719,6 +5097,119 @@ paths:
       summary: 계획 만들기 (새로 만들면 201, 같은 toolCallId 면 200)
       tags:
         - internal
+  /oci/install/{code}/complete:
+    post:
+      description: 스크립트가 만든 테넌시 설정을 받아 Kukie 가 실제로 토큰을 맞바꾸고 OKE 목록을 읽어 본 뒤 저장한다. 아직 퍼지지 않아 거절되면 503 이라 스크립트의 curl 이 다시 부른다. 한 코드로 60번까지. 답과 오류는 셸이 읽을 한 줄 글(text/plain)이다.
+      operationId: complete-oci-install
+      parameters:
+        - description: 연결 코드
+          in: path
+          name: code
+          required: true
+          schema:
+            description: 연결 코드
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteOCIBody"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: "OCI Cloud Shell 한 줄: Oracle 계정 연결 마치기 (공개)"
+      tags:
+        - cluster
+  /oci/install/{code}/script:
+    get:
+      description: 이 코드의 공개 API 주소, 고객 테넌시에 만들 이름, 팀 OIDC 발급자·sub, 공개 키를 얻을 곳을 채운 bash 스크립트(text/plain). 코드가 없거나 만료됐으면 그 상태 코드와 함께 까닭을 찍고 실패하는 짧은 스크립트를 준다.
+      operationId: get-oci-install-script
+      parameters:
+        - description: 연결 코드
+          in: path
+          name: code
+          required: true
+          schema:
+            description: 연결 코드
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: "OCI Cloud Shell 한 줄: Oracle 계정 연결 스크립트 받기 (공개)"
+      tags:
+        - cluster
+  /oci/uninstall/{name}/script:
+    get:
+      description: 연결 해제가 준 이름의 신뢰 설정·기밀 앱·IAM 정책·그룹·서비스 사용자를 지우는 bash 스크립트(text/plain). 이름 꼴이 틀리면 404 와 함께 까닭을 찍고 실패하는 짧은 스크립트를 준다.
+      operationId: get-oci-uninstall-script
+      parameters:
+        - description: 연결 해제가 준 이름 (kukie-<12자리 hex>)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: 연결 해제가 준 이름 (kukie-<12자리 hex>)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                contentEncoding: base64
+                type: string
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: "OCI Cloud Shell 한 줄: Oracle 계정 연결 지우기 스크립트 (공개)"
+      tags:
+        - cluster
   /oidc/{issuerTeamId}/.well-known/openid-configuration:
     get:
       operationId: oidc-discovery
