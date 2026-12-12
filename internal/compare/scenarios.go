@@ -1,0 +1,227 @@
+package compare
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// 두 서버에 똑같이 넣는 회원. 이름은 응답에서 <user:admin> 처럼 보인다.
+const (
+	AdminID = "01900000-0000-7000-8000-0000000000a1"
+	BobID   = "01900000-0000-7000-8000-0000000000b1"
+	CarolID = "01900000-0000-7000-8000-0000000000c1"
+)
+
+// Users 는 회원 이름 → id 다.
+var Users = map[string]string{"admin": AdminID, "bob": BobID, "carol": CarolID}
+
+// Fixed 는 정규화에서 이름을 붙일 id 다.
+func Fixed() map[string]string {
+	out := map[string]string{}
+	for name, id := range Users {
+		out[id] = "user:" + name
+	}
+	return out
+}
+
+func sql(query string, args ...any) func(context.Context, *Target) error {
+	return func(ctx context.Context, t *Target) error {
+		_, err := t.DB.Exec(ctx, t.fill(query), args...)
+		return err
+	}
+}
+
+const kubeconfig = `apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster:\n    server: https://127.0.0.1:6443\n    insecure-skip-tls-verify: true\ncontexts:\n- name: dev\n  context:\n    cluster: c\n    user: u\n    namespace: web\ncurrent-context: dev\nusers:\n- name: u\n  user:\n    token: abc\n`
+
+const planPayload = `{"created_at":"2026-10-14T09:00:00.123456+00:00","args":{"kind":"deployment","name":"web","replicas":3},"skill":"실습","target":{"context":"prod","namespace":"web","resources":[{"kind":"deployment","name":"web"}]},"command":["kubectl","scale","deployment/web","--replicas=3","-n","web"],"intent":"web 디플로이먼트를 3개로 늘린다","expected_effects":["파드가 3개가 된다"],"side_effects":["잠깐 부하가 늘 수 있다"]}`
+
+const planCall = `{"tool":"scale_resource","args":{"replicas":3.0,"name":"web","kind":"deployment"},"command":["kubectl","scale","deployment/web","--replicas=3","-n","web"],"risk":"caution","target":{"context":"prod","namespace":"web","resources":[{"kind":"deployment","name":"web"}]}}`
+
+// Scenario 는 옮긴 도메인 전부를 한 줄로 걷는다. 앞 단계가 만든 것을 뒤 단계가 쓴다.
+func Scenario() []Step {
+	var s []Step
+	add := func(steps ...Step) { s = append(s, steps...) }
+
+	add(Step{Name: "회원 넣기", Hook: sql(`insert into tbl_user (id, name, email, created_at, updated_at) values
+		('` + AdminID + `', '관리자', 'admin@example.com', now(), now()),
+		('` + BobID + `', 'Bob', 'bob@example.com', now(), now()),
+		('` + CarolID + `', 'Carol', 'carol@example.com', now(), now())`)})
+
+	// 기본과 오류 모양
+	add(
+		Step{Name: "health", Method: "GET", Path: "/actuator/health"},
+		Step{Name: "liveness", Method: "GET", Path: "/actuator/health/liveness"},
+		Step{Name: "없는 경로 404", As: "admin", Method: "GET", Path: "/nope"},
+		Step{Name: "잘못된 메서드 405", As: "admin", Method: "PATCH", Path: "/users/me"},
+		Step{Name: "토큰 없이 401", Method: "GET", Path: "/users/me"},
+		Step{Name: "망가진 토큰 401", As: "bad-token", Method: "GET", Path: "/users/me"},
+		Step{Name: "내 정보", As: "admin", Method: "GET", Path: "/users/me"},
+	)
+
+	// 팀
+	add(
+		Step{Name: "팀 만들기", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":"Kukie"}`, Save: map[string]string{"team": "id"}},
+		Step{Name: "팀 이름 공백", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":"   "}`},
+		Step{Name: "팀 이름 51자", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":"` + strings.Repeat("가", 51) + `"}`},
+		Step{Name: "팀 이름 없음", As: "admin", Method: "POST", Path: "/teams", Body: `{}`},
+		Step{Name: "JSON 이 아닌 본문", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":`},
+		Step{Name: "Carol 의 팀", As: "carol", Method: "POST", Path: "/teams", Body: `{"name":"Other"}`, Save: map[string]string{"otherTeam": "id"}},
+		Step{Name: "팀 목록", As: "admin", Method: "GET", Path: "/teams"},
+		Step{Name: "팀 없는 회원의 목록", As: "bob", Method: "GET", Path: "/teams"},
+		Step{Name: "남의 팀 멤버 403", As: "bob", Method: "GET", Path: "/teams/{{team}}/members"},
+		Step{Name: "팀 id 가 uuid 아님", As: "bob", Method: "GET", Path: "/teams/not-a-uuid/members"},
+		Step{Name: "초대", As: "admin", Method: "POST", Path: "/teams/{{team}}/invitations", Body: `{"email":"Bob@Example.com"}`, Save: map[string]string{"invitation": "id"}},
+		Step{Name: "같은 주소 다시 초대", As: "admin", Method: "POST", Path: "/teams/{{team}}/invitations", Body: `{"email":"bob@example.com"}`},
+		Step{Name: "이메일 아님", As: "admin", Method: "POST", Path: "/teams/{{team}}/invitations", Body: `{"email":"not-an-email"}`},
+		Step{Name: "이메일 공백", As: "admin", Method: "POST", Path: "/teams/{{team}}/invitations", Body: `{"email":"  "}`,
+			Known: "@NotBlank 와 @Email 에 함께 걸린다. Kotlin(Hibernate)은 어느 문구를 줄지 실행마다 다르다 (3회차에서 확인). Go 는 늘 must not be blank — docs/porting.md"},
+		Step{Name: "팀 이름 줄바꿈", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":"a\nb"}`},
+		Step{Name: "팀 이름 NBSP 만", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":"\u00a0"}`, Save: map[string]string{"nbspTeam": "id"}},
+		Step{Name: "보낸 초대", As: "admin", Method: "GET", Path: "/teams/{{team}}/invitations"},
+		Step{Name: "Bob 의 초대함", As: "bob", Method: "GET", Path: "/inbox"},
+		Step{Name: "초대 수락", As: "bob", Method: "POST", Path: "/teams/invitations/{{invitation}}/accept"},
+		Step{Name: "멤버 목록", As: "bob", Method: "GET", Path: "/teams/{{team}}/members"},
+		Step{Name: "팀원이 이름 바꾸기 403", As: "bob", Method: "PATCH", Path: "/teams/{{team}}", Body: `{"name":"x"}`},
+		Step{Name: "팀 이름 바꾸기", As: "admin", Method: "PATCH", Path: "/teams/{{team}}", Body: `{"name":"  Kukie 2  "}`},
+		Step{Name: "보고서 일정", As: "admin", Method: "PUT", Path: "/teams/{{team}}/report-schedule", Body: `{"enabled":true,"day":"FRIDAY","time":"18:30","timeZone":"Asia/Seoul"}`},
+		Step{Name: "보고서 일정 시간대 틀림", As: "admin", Method: "PUT", Path: "/teams/{{team}}/report-schedule", Body: `{"enabled":true,"day":"FRIDAY","time":"18:30","timeZone":"Mars/Olympus"}`},
+		Step{Name: "역할 바꾸기", As: "admin", Method: "PATCH", Path: "/teams/{{team}}/members/" + BobID, Body: `{"role":"ADMIN"}`},
+		Step{Name: "역할 알림", As: "bob", Method: "GET", Path: "/inbox"},
+		Step{Name: "역할 되돌리기", As: "admin", Method: "PATCH", Path: "/teams/{{team}}/members/" + BobID, Body: `{"role":"MEMBER"}`},
+		Step{Name: "Carol 초대 후 거절", As: "admin", Method: "POST", Path: "/teams/{{team}}/invitations", Body: `{"email":"carol@example.com"}`, Save: map[string]string{"carolInv": "id"}},
+		Step{Name: "초대 거절", As: "carol", Method: "POST", Path: "/teams/invitations/{{carolInv}}/decline"},
+	)
+
+	// 클러스터
+	add(
+		Step{Name: "kubeconfig 로 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"dev","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"cluster": "id"}},
+		Step{Name: "같은 대상 다시 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"dev2","kubeconfig":"` + kubeconfig + `"}`},
+		Step{Name: "클러스터 이름 공백", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"  ","kubeconfig":"` + kubeconfig + `"}`},
+		Step{Name: "클러스터 이름 101자", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"` + strings.Repeat("a", 101) + `","kubeconfig":"` + kubeconfig + `"}`},
+		Step{Name: "kubeconfig 아님", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"x","kubeconfig":"hello"}`},
+		Step{Name: "팀원은 등록 못 함", As: "bob", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"x","kubeconfig":"` + kubeconfig + `"}`},
+		Step{Name: "다른 namespace 로 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"stage","namespace":"stage","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"cluster2": "id"}},
+		Step{Name: "클러스터 목록", As: "bob", Method: "GET", Path: "/clusters"},
+		Step{Name: "클러스터 하나", As: "bob", Method: "GET", Path: "/clusters/{{cluster}}"},
+		Step{Name: "남의 클러스터 404", As: "carol", Method: "GET", Path: "/clusters/{{cluster}}"},
+		Step{Name: "대화 수 (관리자)", As: "admin", Method: "GET", Path: "/clusters/{{cluster}}/conversations/count"},
+		Step{Name: "클러스터 이름 바꾸기", As: "admin", Method: "PATCH", Path: "/clusters/{{cluster2}}", Body: `{"name":"stage-2"}`},
+		Step{Name: "바꿀 것 없음", As: "admin", Method: "PATCH", Path: "/clusters/{{cluster2}}", Body: `{}`},
+		Step{Name: "이름 겹침", As: "admin", Method: "PATCH", Path: "/clusters/{{cluster2}}", Body: `{"name":"dev"}`},
+		Step{Name: "클러스터 이름 비우기", As: "admin", Method: "PATCH", Path: "/clusters/{{cluster2}}", Body: `{"name":"   "}`},
+		Step{Name: "namespace 64자", As: "admin", Method: "PATCH", Path: "/clusters/{{cluster2}}", Body: `{"namespace":"` + strings.Repeat("n", 64) + `"}`},
+	)
+
+	// 대화
+	add(
+		Step{Name: "대화 만들기", As: "bob", Method: "POST", Path: "/conversations", Body: `{"clusterId":"{{cluster}}"}`, Save: map[string]string{"conv": "conversation.id"}},
+		Step{Name: "공유 대화 만들기", As: "admin", Method: "POST", Path: "/conversations", Body: `{"clusterId":"{{cluster}}","title":"  배포 점검 ","shared":true,"namespace":" team-a "}`, Save: map[string]string{"shared": "conversation.id"}},
+		Step{Name: "클러스터 없이", As: "bob", Method: "POST", Path: "/conversations", Body: `{}`},
+		Step{Name: "kube- namespace", As: "bob", Method: "POST", Path: "/conversations", Body: `{"clusterId":"{{cluster}}","namespace":"kube-system"}`},
+		Step{Name: "팀 다름", As: "bob", Method: "POST", Path: "/conversations", Body: `{"clusterId":"{{cluster}}","teamId":"{{otherTeam}}"}`},
+		Step{Name: "대화 목록", As: "bob", Method: "GET", Path: "/conversations"},
+		Step{Name: "남의 private 대화 404", As: "admin", Method: "GET", Path: "/conversations/{{conv}}"},
+		Step{Name: "대화 제목 201자", As: "bob", Method: "POST", Path: "/conversations", Body: `{"clusterId":"{{cluster}}","title":"` + strings.Repeat("가", 201) + `"}`},
+		Step{Name: "대화 이름 공백", As: "bob", Method: "PATCH", Path: "/conversations/{{conv}}", Body: `{"title":"   "}`},
+		Step{Name: "대화 이름 바꾸기", As: "bob", Method: "PATCH", Path: "/conversations/{{conv}}", Body: `{"title":"  새 이름 "}`},
+		Step{Name: "공유 대화 이름은 팀원이 못 바꿈", As: "bob", Method: "PATCH", Path: "/conversations/{{shared}}", Body: `{"title":"x"}`},
+	)
+
+	// 에이전트 내부 API
+	runs := "/internal/conversations/{{shared}}/runs"
+	add(
+		Step{Name: "내부 토큰 없음", As: "admin", Method: "POST", Path: runs, Body: `{"requestId":"r1","kind":"chat","mode":"ask"}`},
+		Step{Name: "사용자 토큰 없음", As: "agent", Method: "POST", Path: runs, Body: `{"requestId":"r1","kind":"chat","mode":"ask"}`},
+		Step{Name: "요청 시작", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r1","kind":"chat","mode":"ask","inputText":"  파드  상태\n알려줘 "}`, Save: map[string]string{"run": "run.id"}},
+		Step{Name: "같은 요청 재시도", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r1","kind":"chat","mode":"ask","inputText":"  파드  상태\n알려줘 "}`},
+		Step{Name: "같은 id 다른 내용", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r1","kind":"chat","mode":"ask","inputText":"다른 말"}`},
+		Step{Name: "끝나기 전 새 요청", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r2","kind":"chat","mode":"ask"}`},
+		Step{Name: "requestId 65자", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"` + strings.Repeat("r", 65) + `","kind":"chat","mode":"ask"}`},
+		Step{Name: "mode 공백", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r9","kind":"chat","mode":" "}`},
+		Step{Name: "kind 틀림", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r3","kind":"talk","mode":"ask"}`},
+		Step{Name: "requestId 로 찾기", As: "agent:admin", Method: "GET", Path: runs + "/by-request/r1"},
+		Step{Name: "없는 requestId", As: "agent:admin", Method: "GET", Path: runs + "/by-request/nope"},
+		Step{Name: "맥락", As: "agent:admin", Method: "GET", Path: "/internal/conversations/{{shared}}/context?purpose=chat"},
+		Step{Name: "승인 맥락 (팀원)", As: "agent:bob", Method: "GET", Path: "/internal/conversations/{{shared}}/context?purpose=approve"},
+		Step{Name: "진행 기록", As: "agent", Method: "PATCH", Path: "/internal/runs/{{run}}", Body: `{"appendAgentMessages":[{"role":"user"}],"titleFrom":"파드 상태 알려줘","responsePayload":{"kind":"answer","response":{"narration":"메모리가 부족해요","steps":[{"step_label":"로그 조회","access":"read-only","command":"kubectl logs deploy/api","output":"OOMKilled"}],"finding":{"cause":"OOMKilled"}}},"usageSummary":{"tokens":12345678901234567}}`},
+	)
+
+	// Action Plan
+	add(
+		Step{Name: "계획 만들기", As: "agent", Method: "POST", Path: "/internal/runs/{{run}}/plans", Body: `{"toolCallId":"call-1","toolName":"scale_resource","risk":"caution","requestHash":"` + strings.Repeat("h", 64) + `","payload":` + planPayload + `}`, Save: map[string]string{"plan": "id"}},
+		Step{Name: "같은 호출로 다시", As: "agent", Method: "POST", Path: "/internal/runs/{{run}}/plans", Body: `{"toolCallId":"call-1","toolName":"scale_resource","risk":"caution","requestHash":"h","payload":{}}`},
+		Step{Name: "toolName 51자", As: "agent", Method: "POST", Path: "/internal/runs/{{run}}/plans", Body: `{"toolCallId":"c9","toolName":"` + strings.Repeat("t", 51) + `","risk":"caution","requestHash":"h","payload":{}}`},
+		Step{Name: "실행 전 start 는 409", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/start"},
+		Step{Name: "예행", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/dry-run", Body: `{"status":"succeeded","stdout":"ok","stderr":""}`},
+		Step{Name: "승인 요청", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/offer", Body: `{"decisionGuidance":"  되돌리려면 1 로  "}`},
+		Step{Name: "승인인데 호출 없음", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/decision", Body: `{"approved":true,"userId":"` + AdminID + `"}`},
+		Step{Name: "다른 호출 승인 409", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/decision", Body: `{"approved":true,"userId":"` + AdminID + `","call":{"tool":"scale_resource","args":{"replicas":30},"command":[],"risk":"caution","target":{}}}`},
+		Step{Name: "승인", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/decision", Body: `{"approved":true,"userId":"` + AdminID + `","call":` + planCall + `}`},
+		Step{Name: "실행 시작", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/start"},
+		Step{Name: "실행 결과", As: "agent", Method: "POST", Path: "/internal/plans/{{plan}}/result", Body: `{"success":true,"stdout":"scaled","stderr":"","exitCode":0}`},
+		Step{Name: "run 의 계획", As: "agent", Method: "GET", Path: "/internal/runs/{{run}}/plans"},
+		Step{Name: "계획 목록 (화면)", As: "admin", Method: "GET", Path: "/action-plans"},
+		Step{Name: "계획 상세 (화면)", As: "admin", Method: "GET", Path: "/action-plans/{{plan}}",
+			Known: "계획서 markdown 의 YAML 따옴표만 다르다 (SnakeYAML 작은따옴표, yaml.v3 큰따옴표). 칸·값은 같고 화면은 이 원문을 그리지 않는다 — docs/porting.md"},
+		Step{Name: "없는 계획", As: "agent", Method: "GET", Path: "/internal/plans/01900000-0000-7000-8000-000000000999"},
+		Step{Name: "run 끝내기", As: "agent", Method: "PATCH", Path: "/internal/runs/{{run}}", Body: `{"status":"completed"}`},
+		Step{Name: "대화 상세", As: "admin", Method: "GET", Path: "/conversations/{{shared}}"},
+		Step{Name: "작업 기록", As: "admin", Method: "GET", Path: "/conversations/{{shared}}/worklog?tz=Asia/Seoul"},
+		Step{Name: "작업 기록 Markdown", As: "admin", Method: "GET", Path: "/conversations/{{shared}}/worklog/markdown?tz=Asia/Seoul"},
+		Step{Name: "작업 기록 Markdown (시간대 모름)", As: "admin", Method: "GET", Path: "/conversations/{{shared}}/worklog/markdown?tz=Mars/Olympus"},
+		Step{Name: "두 번째 요청", As: "agent:admin", Method: "POST", Path: runs, Body: `{"requestId":"r2","kind":"chat","mode":"ask","inputText":"다음"}`},
+		Step{Name: "끊기 메시지 공백", As: "agent", Method: "POST", Path: "/internal/conversations/{{shared}}/interrupt", Body: `{"message":""}`},
+		Step{Name: "대화 끊기", As: "agent", Method: "POST", Path: "/internal/conversations/{{shared}}/interrupt", Body: `{"message":"사용자가 멈췄습니다"}`},
+		Step{Name: "고아 run 끊기", As: "agent", Method: "POST", Path: "/internal/runs/interrupt-orphaned", Body: `{"message":"재시작"}`},
+		Step{Name: "레포 연결 상태 없음", As: "agent", Method: "GET", Path: "/internal/conversations/{{shared}}/repo-link-state"},
+		Step{Name: "레포 연결 상태 저장", As: "agent", Method: "PUT", Path: "/internal/conversations/{{shared}}/repo-link-state", Body: `{"state":{"repo":"acme/manifests","linked":true}}`},
+	)
+
+	// GitOps
+	add(
+		Step{Name: "GitHub App 상태 없음", As: "bob", Method: "GET", Path: "/teams/{{team}}/github-app"},
+		Step{Name: "팀원은 설치 시작 못 함", As: "bob", Method: "POST", Path: "/teams/{{team}}/github-app/installations"},
+		Step{Name: "설치 시작", As: "admin", Method: "POST", Path: "/teams/{{team}}/github-app/installations", Save: map[string]string{"installUrl": "installUrl"}},
+		Step{Name: "가짜 GitHub 에 설치 만들기", Hook: func(_ context.Context, t *Target) error {
+			t.GitHub.Install(7, time.Time{}, "Acme/Manifests", "acme/apps")
+			t.Vars["state"] = t.Vars["installUrl"][strings.Index(t.Vars["installUrl"], "state=")+6:]
+			return nil
+		}},
+		Step{Name: "state 없이 설치 콜백", Method: "GET", Path: "/github-app/setup?installation_id=7&setup_action=install"},
+		Step{Name: "설치 콜백", Method: "GET", Path: "/github-app/setup?installation_id=7&setup_action=install&state={{state}}"},
+		Step{Name: "같은 state 다시", Method: "GET", Path: "/github-app/setup?installation_id=7&setup_action=install&state={{state}}"},
+		Step{Name: "state 없는 설정 변경", Method: "GET", Path: "/github-app/setup?installation_id=7&setup_action=update"},
+		Step{Name: "GitHub App 상태", As: "bob", Method: "GET", Path: "/teams/{{team}}/github-app"},
+		Step{Name: "다시 읽기", As: "admin", Method: "POST", Path: "/teams/{{team}}/github-app/refresh"},
+		Step{Name: "레포 잇기", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/manifest-repos", Body: `{"url":"git@github.com:Acme/Manifests.git"}`, Save: map[string]string{"repo": "id"}},
+		Step{Name: "모양만 다른 같은 레포", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/manifest-repos", Body: `{"url":"https://github.com/acme/manifests"}`},
+		Step{Name: "레포 주소 공백", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/manifest-repos", Body: `{"url":" "}`},
+		Step{Name: "GitHub 아님", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/manifest-repos", Body: `{"url":"https://gitlab.com/a/b"}`},
+		Step{Name: "앱 없는 레포", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/manifest-repos", Body: `{"url":"acme/elsewhere"}`},
+		Step{Name: "팀원은 못 이음", As: "bob", Method: "POST", Path: "/clusters/{{cluster}}/manifest-repos", Body: `{"url":"acme/apps"}`},
+		Step{Name: "레포 목록", As: "bob", Method: "GET", Path: "/clusters/{{cluster}}/manifest-repos"},
+		Step{Name: "에이전트 레포 목록", As: "agent", Method: "GET", Path: "/internal/clusters/{{cluster}}/manifest-repos"},
+		Step{Name: "에이전트 레포 토큰", As: "agent", Method: "POST", Path: "/internal/clusters/{{cluster}}/manifest-repos/token", Body: `{"repository":"https://github.com/Acme/Manifests.git"}`},
+		Step{Name: "이어지지 않은 레포 토큰", As: "agent", Method: "POST", Path: "/internal/clusters/{{cluster}}/manifest-repos/token", Body: `{"repository":"acme/apps"}`},
+		Step{Name: "레포 끊기", As: "admin", Method: "DELETE", Path: "/clusters/{{cluster}}/manifest-repos/{{repo}}"},
+	)
+
+	// OIDC 발급자
+	add(
+		Step{Name: "OIDC discovery", Method: "GET", Path: "/oidc/{{team}}/.well-known/openid-configuration"},
+		Step{Name: "OIDC 없는 팀", Method: "GET", Path: "/oidc/01900000-0000-7000-8000-000000000999/.well-known/openid-configuration"},
+	)
+
+	// 지우기
+	add(
+		Step{Name: "공유 대화는 팀원이 못 지움", As: "bob", Method: "DELETE", Path: "/conversations/{{shared}}"},
+		Step{Name: "대화 지우기", As: "bob", Method: "DELETE", Path: "/conversations/{{conv}}"},
+		Step{Name: "대화가 남은 클러스터 지우기 409", As: "admin", Method: "DELETE", Path: "/clusters/{{cluster}}"},
+		Step{Name: "대화와 함께 지우기", As: "admin", Method: "DELETE", Path: "/clusters/{{cluster}}?deleteConversations=true"},
+		Step{Name: "팀원 내보내기", As: "admin", Method: "DELETE", Path: "/teams/{{team}}/members/" + BobID},
+		Step{Name: "팀 지우기", As: "admin", Method: "DELETE", Path: "/teams/{{team}}"},
+		Step{Name: "지운 팀", As: "admin", Method: "GET", Path: "/teams/{{team}}/members"},
+	)
+	return s
+}

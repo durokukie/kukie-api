@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"net/http"
+	"regexp"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -10,6 +11,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/apperr"
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // Handler 는 /clusters 경로 묶음이다.
@@ -36,8 +38,8 @@ type updateInput struct {
 	ClusterPath
 	Body struct {
 		_          struct{} `json:"-" additionalProperties:"true"`
-		Name       *string  `json:"name,omitempty" maxLength:"100" pattern:"(?s).*\\S.*"`
-		Namespace  *string  `json:"namespace,omitempty" maxLength:"63"`
+		Name       *string  `json:"name,omitempty" doc:"100자 이하, 비울 수 없다"`
+		Namespace  *string  `json:"namespace,omitempty" doc:"63자 이하"`
 		Kubeconfig *string  `json:"kubeconfig,omitempty" doc:"접속 대상·자격 정보를 바꾼다. EKS·OKE 는 안 된다"`
 		Context    *string  `json:"context,omitempty" doc:"kubeconfig 에서 고를 context. 없으면 current-context"`
 	}
@@ -46,10 +48,10 @@ type updateInput struct {
 type registerInput struct {
 	Body struct {
 		_          struct{} `json:"-" additionalProperties:"true"`
-		Kubeconfig string   `json:"kubeconfig" minLength:"1" doc:"토큰 또는 client certificate 가 안에 적힌 kubeconfig (exec·파일 경로는 안 됨)"`
-		Name       string   `json:"name" minLength:"1" maxLength:"100"`
+		Kubeconfig string   `json:"kubeconfig" doc:"토큰 또는 client certificate 가 안에 적힌 kubeconfig (exec·파일 경로는 안 됨)"`
+		Name       string   `json:"name" doc:"100자 이하"`
 		Context    *string  `json:"context,omitempty"`
-		Namespace  *string  `json:"namespace,omitempty" maxLength:"63"`
+		Namespace  *string  `json:"namespace,omitempty" doc:"63자 이하"`
 		TeamID     string   `json:"teamId" format:"uuid"`
 	}
 }
@@ -156,6 +158,12 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*clusterOutput, 
 	if err != nil {
 		return nil, err
 	}
+	// Kotlin UpdateClusterRequest: name @Size(max = 100) @Pattern, namespace @Size(max = 63)
+	if err := validate.First(
+		validate.SizePtr(in.Body.Name, 0, 100), nameNotEmpty(in.Body.Name), validate.SizePtr(in.Body.Namespace, 0, 63),
+	); err != nil {
+		return nil, err
+	}
 	// Kotlin: name 은 trim, namespace 는 trim 뒤 비면 null
 	name := in.Body.Name
 	if name != nil {
@@ -192,8 +200,9 @@ func (h *Handler) register(ctx context.Context, in *registerInput) (*clusterCrea
 		return nil, err
 	}
 	// Kotlin @NotBlank: 공백만 있는 값은 거절. 이름은 trim, context·namespace 는 trim 뒤 비면 없음
-	if trim(in.Body.Kubeconfig) == "" || trim(in.Body.Name) == "" {
-		return nil, apperr.BadRequest
+	if err := validate.First(validate.NotBlank(in.Body.Kubeconfig), validate.NotBlank(in.Body.Name),
+		validate.Size(in.Body.Name, 0, 100), validate.SizePtr(in.Body.Namespace, 0, 63)); err != nil {
+		return nil, err
 	}
 	reg := RegisterInput{UserID: userID, TeamID: teamID, Name: trim(in.Body.Name), Kubeconfig: in.Body.Kubeconfig}
 	if c := trimToNil(in.Body.Context); c != nil {
@@ -207,4 +216,14 @@ func (h *Handler) register(ctx context.Context, in *registerInput) (*clusterCrea
 		return nil, err
 	}
 	return &clusterCreatedOutput{Status: http.StatusCreated, Body: c}, nil
+}
+
+// Kotlin @Pattern(regexp = "(?s).*\\S.*") 은 공백 아닌 글자가 하나는 있어야 한다는 뜻이다. null 은 보지 않는다.
+var hasNonSpace = regexp.MustCompile(`(?s)^.*\S.*$`)
+
+func nameNotEmpty(name *string) validate.Check {
+	if name == nil {
+		return ""
+	}
+	return validate.Matches(*name, hasNonSpace, "클러스터 이름을 비울 수 없습니다.")
 }

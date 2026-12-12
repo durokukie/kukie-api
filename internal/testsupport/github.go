@@ -53,16 +53,25 @@ type FakeRepo struct {
 // NewFakeGitHub 을 띄운다. 시험이 끝나면 닫힌다.
 func NewFakeGitHub(t *testing.T) *FakeGitHub {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	f, err := StartFakeGitHub()
 	if err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(f.Close)
+	return f
+}
+
+// StartFakeGitHub 은 시험 밖(비교 도구)에서 띄운다. 다 쓰면 Close 를 부른다.
+func StartFakeGitHub() (*FakeGitHub, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
 	}
 	f := &FakeGitHub{AppID: 42, installations: map[int64]*FakeInstallation{}, tokens: map[string]int64{},
 		userCodes: map[string][]int64{}, nextID: 1000,
 		PEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(f.Close)
-	return f
+	return f, nil
 }
 
 // Install 은 우리 앱의 설치를 만들거나 레포 목록을 바꾼다. createdAt 이 0 이면 지금(이미 있으면 그대로). 계정은 마지막 레포의 owner.

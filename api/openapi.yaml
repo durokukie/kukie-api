@@ -4,7 +4,6 @@ components:
       additionalProperties: true
       properties:
         token:
-          minLength: 1
           type: string
       required:
         - token
@@ -265,8 +264,7 @@ components:
             - string
             - "null"
         title:
-          description: 비우면 「새 대화」
-          maxLength: 200
+          description: 200자 이하. 비우면 「새 대화」
           type:
             - string
             - "null"
@@ -288,7 +286,7 @@ components:
         payload:
           description: JSON 객체. intent·args·command·target·expected_effects … (모양은 에이전트가 정한다)
         requestHash:
-          maxLength: 64
+          description: 64자 이하
           type: string
         risk:
           enum:
@@ -296,10 +294,10 @@ components:
             - destructive
           type: string
         toolCallId:
-          maxLength: 64
+          description: 64자 이하
           type: string
         toolName:
-          maxLength: 50
+          description: 50자 이하
           type: string
       required:
         - toolCallId
@@ -697,8 +695,7 @@ components:
       additionalProperties: true
       properties:
         email:
-          format: email
-          maxLength: 255
+          description: 이메일 (255자 이하)
           type: string
       required:
         - email
@@ -826,14 +823,12 @@ components:
       properties:
         code:
           description: OAuth 제공자로부터 발급받은 인가 코드
-          minLength: 1
           type: string
         codeVerifier:
           description: PKCE code verifier (인가 요청에 code challenge 를 쓴 경우 필수)
           type: string
         redirectUri:
           description: 인가 코드를 발급받을 때 사용한 리다이렉트 URI
-          minLength: 1
           type: string
       required:
         - code
@@ -935,7 +930,6 @@ components:
       additionalProperties: true
       properties:
         refreshToken:
-          minLength: 1
           type: string
       required:
         - refreshToken
@@ -947,14 +941,12 @@ components:
           type: string
         kubeconfig:
           description: 토큰 또는 client certificate 가 안에 적힌 kubeconfig (exec·파일 경로는 안 됨)
-          minLength: 1
           type: string
         name:
-          maxLength: 100
-          minLength: 1
+          description: 100자 이하
           type: string
         namespace:
-          maxLength: 63
+          description: 63자 이하
           type: string
         teamId:
           format: uuid
@@ -1079,7 +1071,6 @@ components:
           type: string
         timeZone:
           description: "IANA 시간대 이름 (예: Asia/Seoul)"
-          minLength: 1
           type: string
       required:
         - enabled
@@ -1249,11 +1240,10 @@ components:
             - mode_change
           type: string
         mode:
-          maxLength: 20
+          description: 20자 이하
           type: string
         requestId:
-          description: 에이전트가 정한 요청 id. 같은 id 로 다시 오면 이전 run 을 준다
-          maxLength: 64
+          description: 64자 이하. 에이전트가 정한 요청 id. 같은 id 로 다시 오면 이전 run 을 준다
           type: string
       required:
         - requestId
@@ -1415,9 +1405,7 @@ components:
       additionalProperties: true
       properties:
         name:
-          maxLength: 50
-          minLength: 1
-          pattern: ^[^\x00-\x1F\x7F]*$
+          description: 공백만은 안 되고 50자 이하, 줄바꿈·제어문자 없이
           type: string
       required:
         - name
@@ -1569,11 +1557,10 @@ components:
           description: 접속 대상·자격 정보를 바꾼다. EKS·OKE 는 안 된다
           type: string
         name:
-          maxLength: 100
-          pattern: (?s).*\S.*
+          description: 100자 이하, 비울 수 없다
           type: string
         namespace:
-          maxLength: 63
+          description: 63자 이하
           type: string
       type: object
     UpdateRoleInputBody:
@@ -2093,6 +2080,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthBody"
           description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
         default:
           content:
             application/json:
@@ -2112,6 +2103,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthBody"
           description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
         default:
           content:
             application/json:
@@ -2131,6 +2126,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthBody"
           description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
         default:
           content:
             application/json:

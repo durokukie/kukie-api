@@ -3,12 +3,11 @@ package auth
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/durokukie/kukie-api/internal/apperr"
 	"github.com/durokukie/kukie-api/internal/httpapi"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // Handler 는 /auth 경로 묶음이다 (Kotlin AuthController 중 GitHub 로그인·재발급·로그아웃).
@@ -31,8 +30,8 @@ type oauthLogInInput struct {
 	Provider string `path:"provider" enum:"github" doc:"OAuth 제공자"`
 	Body     struct {
 		_            struct{} `json:"-" additionalProperties:"true"`
-		Code         string   `json:"code" minLength:"1" doc:"OAuth 제공자로부터 발급받은 인가 코드"`
-		RedirectURI  string   `json:"redirectUri" minLength:"1" doc:"인가 코드를 발급받을 때 사용한 리다이렉트 URI"`
+		Code         string   `json:"code" doc:"OAuth 제공자로부터 발급받은 인가 코드"`
+		RedirectURI  string   `json:"redirectUri" doc:"인가 코드를 발급받을 때 사용한 리다이렉트 URI"`
 		CodeVerifier *string  `json:"codeVerifier,omitempty" doc:"PKCE code verifier (인가 요청에 code challenge 를 쓴 경우 필수)"`
 	}
 }
@@ -55,7 +54,7 @@ type refreshInput struct {
 	// 본문이 없으면 리프레시 쿠키를 쓴다 (화면은 쿠키, 에이전트·앱은 본문)
 	Body *struct {
 		_            struct{} `json:"-" additionalProperties:"true"`
-		RefreshToken string   `json:"refreshToken" minLength:"1"`
+		RefreshToken string   `json:"refreshToken"`
 	} `required:"false"`
 }
 
@@ -107,9 +106,9 @@ func (h *Handler) Register(api huma.API) {
 }
 
 func (h *Handler) oauthLogIn(ctx context.Context, in *oauthLogInInput) (*oauthLogInOutput, error) {
-	// Kotlin @NotBlank 는 공백만 있는 값도 거절한다. Huma minLength 는 길이만 보므로 여기서 한 번 더 본다.
-	if strings.TrimSpace(in.Body.Code) == "" || strings.TrimSpace(in.Body.RedirectURI) == "" {
-		return nil, apperr.BadRequest
+	// Kotlin @NotBlank 두 칸
+	if err := validate.First(validate.NotBlank(in.Body.Code), validate.NotBlank(in.Body.RedirectURI)); err != nil {
+		return nil, err
 	}
 	verifier := ""
 	if in.Body.CodeVerifier != nil {
@@ -128,8 +127,8 @@ func (h *Handler) oauthLogIn(ctx context.Context, in *oauthLogInInput) (*oauthLo
 func (h *Handler) refresh(ctx context.Context, in *refreshInput) (*tokenOutput, error) {
 	var token string
 	if in.Body != nil {
-		if strings.TrimSpace(in.Body.RefreshToken) == "" {
-			return nil, apperr.BadRequest
+		if err := validate.First(validate.NotBlank(in.Body.RefreshToken)); err != nil {
+			return nil, err
 		}
 		token = in.Body.RefreshToken
 	} else {

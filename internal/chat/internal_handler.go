@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/jsonnul"
+	"github.com/durokukie/kukie-api/internal/validate"
 )
 
 // InternalHandler 는 에이전트가 쓰는 /internal/conversations·/internal/runs 경로 묶음이다
@@ -43,9 +43,9 @@ type startRunInput struct {
 	ConversationPath
 	Body struct {
 		_         struct{} `json:"-" additionalProperties:"true"`
-		RequestID string   `json:"requestId" maxLength:"64" doc:"에이전트가 정한 요청 id. 같은 id 로 다시 오면 이전 run 을 준다"`
+		RequestID string   `json:"requestId" doc:"64자 이하. 에이전트가 정한 요청 id. 같은 id 로 다시 오면 이전 run 을 준다"`
 		Kind      string   `json:"kind" enum:"chat,mode_change"`
-		Mode      string   `json:"mode" maxLength:"20"`
+		Mode      string   `json:"mode" doc:"20자 이하"`
 		InputText *string  `json:"inputText,omitempty" nullable:"true"`
 	}
 }
@@ -170,9 +170,10 @@ func (h *InternalHandler) startRun(ctx context.Context, in *startRunInput) (*sta
 		return nil, err
 	}
 	b := in.Body
-	// Kotlin @NotBlank
-	if strings.TrimSpace(b.RequestID) == "" || strings.TrimSpace(b.Mode) == "" {
-		return nil, apperr.BadRequest
+	// Kotlin StartRunRequest: requestId @NotBlank @Size(max = 64), mode @NotBlank @Size(max = 20)
+	if err := validate.First(validate.NotBlank(b.RequestID), validate.Size(b.RequestID, 0, 64),
+		validate.NotBlank(b.Mode), validate.Size(b.Mode, 0, 20)); err != nil {
+		return nil, err
 	}
 	out, err := h.svc.StartRun(ctx, StartRunInput{
 		ConversationID: id, UserID: userID, RequestID: b.RequestID, Kind: b.Kind, Mode: b.Mode, InputText: b.InputText,
@@ -192,8 +193,8 @@ func (h *InternalHandler) interrupt(ctx context.Context, in *interruptInput) (*i
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(in.Body.Message) == "" {
-		return nil, apperr.BadRequest
+	if err := validate.First(validate.NotBlank(in.Body.Message)); err != nil {
+		return nil, err
 	}
 	out, err := h.svc.Interrupt(ctx, id, in.Body.Message)
 	return &interruptOutput{Body: out}, err
@@ -245,8 +246,8 @@ func (h *InternalHandler) updateRun(ctx context.Context, in *updateRunInput) (*u
 }
 
 func (h *InternalHandler) interruptOrphaned(ctx context.Context, in *interruptOrphanedInput) (*orphanedOutput, error) {
-	if strings.TrimSpace(in.Body.Message) == "" {
-		return nil, apperr.BadRequest
+	if err := validate.First(validate.NotBlank(in.Body.Message)); err != nil {
+		return nil, err
 	}
 	n, err := h.svc.InterruptOrphaned(ctx, in.Body.Message)
 	out := &orphanedOutput{}
