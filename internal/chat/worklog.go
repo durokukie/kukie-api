@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -166,6 +167,13 @@ func (s *Service) Worklog(ctx context.Context, id, userID uuid.UUID, zone *time.
 	if err != nil {
 		return Worklog{}, err
 	}
+	return AssembleWorklog(ctx, q, a.session, c, runs, zone, s.now())
+}
+
+// AssembleWorklog 는 대화와 그 run 들로 작업 기록을 만든다 (Kotlin WorklogAssembler). 권한은 보지 않는다:
+// 보고서(report)가 주간 보고서에서 기간 안의 run 만 골라 넘길 때도 쓴다.
+func AssembleWorklog(ctx context.Context, q *store.Queries, session store.TblChatSession, c store.TblCluster,
+	runs []store.ListTurnsRow, zone *time.Location, now time.Time) (Worklog, error) {
 	plansByRun := map[uuid.UUID][]store.TblActionPlan{}
 	if len(runs) > 0 {
 		ids := make([]uuid.UUID, len(runs))
@@ -181,17 +189,17 @@ func (s *Service) Worklog(ctx context.Context, id, userID uuid.UUID, zone *time.
 		}
 	}
 
-	exportedAt := s.now().Truncate(time.Second)
+	exportedAt := now.Truncate(time.Second)
 	w := Worklog{
 		Schema: WorklogSchema, ExportedAt: jsontime.InstantAt(exportedAt), TimeZone: zone.String(),
 		UTCOffset: utcOffset(zone, exportedAt),
 		Conversation: WorklogConversation{
-			ID: a.session.ID, Title: a.session.Title, Shared: a.session.Visibility == visibilityShared,
-			OwnerID: a.session.UserID, CreatedAt: jsontime.InstantAt(a.session.CreatedAt),
+			ID: session.ID, Title: session.Title, Shared: session.Visibility == visibilityShared,
+			OwnerID: session.UserID, CreatedAt: jsontime.InstantAt(session.CreatedAt),
 		},
 		Environment: WorklogEnvironment{
-			ClusterID: c.ID, ClusterName: c.Name, Context: a.session.ContextName, Namespace: a.session.Namespace,
-			Fingerprint: a.session.ClusterFingerprint,
+			ClusterID: c.ID, ClusterName: c.Name, Context: session.ContextName, Namespace: session.Namespace,
+			Fingerprint: session.ClusterFingerprint,
 		},
 		Turns: make([]WorklogTurn, len(runs)),
 	}
@@ -200,8 +208,8 @@ func (s *Service) Worklog(ctx context.Context, id, userID uuid.UUID, zone *time.
 	}
 
 	// 기록에 나오는 사람: 만든 사람, 요청한 사람, 결정한 사람. 지금 없는 회원은 빠진다.
-	seen := map[uuid.UUID]bool{a.session.UserID: true}
-	ids := []uuid.UUID{a.session.UserID}
+	seen := map[uuid.UUID]bool{session.UserID: true}
+	ids := []uuid.UUID{session.UserID}
 	add := func(id *uuid.UUID) {
 		if id != nil && !seen[*id] {
 			seen[*id] = true
@@ -227,6 +235,15 @@ func (s *Service) Worklog(ctx context.Context, id, userID uuid.UUID, zone *time.
 	sort.SliceStable(w.People, func(i, j int) bool { return w.People[i].Name < w.People[j].Name })
 	return w, nil
 }
+
+// ProposedAt 은 계획이 만들어진 시각이다 (JSON 에는 넣지 않는다).
+func (ch WorklogChange) ProposedAt() time.Time { return ch.proposedAt }
+
+// IsActiveStatus 는 끝나지 않은 run 상태인지다.
+func IsActiveStatus(status string) bool { return slices.Contains(activeStatuses, status) }
+
+// VisibilityShared 는 팀 공유 대화의 visibility 값이다.
+const VisibilityShared = visibilityShared
 
 // object 는 jsonb 를 맵으로 읽는다. 숫자는 글자 그대로(json.Number) 둔다. 객체가 아니면 nil.
 func object(raw []byte) map[string]any {
@@ -364,4 +381,10 @@ func utf16Len(s string) int {
 		}
 	}
 	return n
+}
+
+// WithProposedAt 은 제안 시각을 바꾼 사본이다 (시험·보고서 자료용).
+func (ch WorklogChange) WithProposedAt(t time.Time) WorklogChange {
+	ch.proposedAt = t
+	return ch
 }

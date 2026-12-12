@@ -253,7 +253,9 @@ func fenced(line func(string), text string) {
 	line(fence)
 }
 
-// code 는 인라인 코드다. 같은 방법으로 백틱을 피한다.
+// Code 는 인라인 코드다. 같은 방법으로 백틱을 피한다 (Kotlin WorklogMarkdown.code). 보고서도 쓴다.
+func Code(text string) string { return code(text) }
+
 func code(text string) string {
 	ticks := strings.Repeat("`", longestBacktickRun(text)+1)
 	pad := ""

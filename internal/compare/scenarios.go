@@ -2,6 +2,7 @@ package compare
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -178,6 +179,28 @@ func Scenario() []Step {
 		Step{Name: "레포 연결 상태 저장", As: "agent", Method: "PUT", Path: "/internal/conversations/{{shared}}/repo-link-state", Body: `{"state":{"repo":"acme/manifests","linked":true}}`},
 	)
 
+	// 보고서 (본문은 두 서버 모두 뒤에서 만든다: 끝날 때까지 기다린 뒤 비교한다. AI 키가 없어 둘 다 기본형, 지표는 "읽지 못함")
+	add(
+		Step{Name: "대화 보고서 만들기", As: "admin", Method: "POST", Path: "/conversations/{{shared}}/reports?tz=Asia/Seoul", Save: map[string]string{"report": "id"}},
+		Step{Name: "대화 보고서 기다리기", Hook: waitReady("report", "admin")},
+		Step{Name: "끝난 턴이 그대로면 앞의 것", As: "admin", Method: "POST", Path: "/conversations/{{shared}}/reports"},
+		Step{Name: "보고서 하나 (본문)", As: "admin", Method: "GET", Path: "/reports/{{report}}"},
+		Step{Name: "보고서 목록", As: "bob", Method: "GET", Path: "/reports"},
+		Step{Name: "보고서 고치기", As: "bob", Method: "PUT", Path: "/reports/{{report}}", Body: `{"title":"고친 제목","content":"# 고친 본문","version":1}`},
+		Step{Name: "낡은 version", As: "admin", Method: "PUT", Path: "/reports/{{report}}", Body: `{"title":"늦은","content":"x","version":1}`},
+		Step{Name: "보고서 제목 공백", As: "admin", Method: "PUT", Path: "/reports/{{report}}", Body: `{"title":"  ","content":"x","version":2}`},
+		Step{Name: "공유 보고서는 팀원이 못 지움", As: "bob", Method: "DELETE", Path: "/reports/{{report}}"},
+		Step{Name: "남의 팀 보고서 404", As: "carol", Method: "GET", Path: "/reports/{{report}}"},
+		Step{Name: "주간 보고서 만들기", As: "admin", Method: "POST", Path: "/clusters/{{cluster}}/weekly-reports?tz=Asia/Seoul", Save: map[string]string{"weekly": "id"}},
+		Step{Name: "주간 보고서 기다리기", Hook: waitReady("weekly", "admin")},
+		Step{Name: "주간 보고서 (본문)", As: "admin", Method: "GET", Path: "/reports/{{weekly}}"},
+		Step{Name: "개인 대화 보고서", As: "bob", Method: "POST", Path: "/conversations/{{conv}}/reports", Save: map[string]string{"private": "id"}},
+		Step{Name: "개인 대화 보고서 기다리기", Hook: waitReady("private", "bob")},
+		Step{Name: "남의 개인 보고서 404", As: "admin", Method: "GET", Path: "/reports/{{private}}"},
+		Step{Name: "개인 보고서 (본문)", As: "bob", Method: "GET", Path: "/reports/{{private}}"},
+		Step{Name: "보고서 지우기", As: "admin", Method: "DELETE", Path: "/reports/{{weekly}}"},
+	)
+
 	// GitOps
 	add(
 		Step{Name: "GitHub App 상태 없음", As: "bob", Method: "GET", Path: "/teams/{{team}}/github-app"},
@@ -224,4 +247,22 @@ func Scenario() []Step {
 		Step{Name: "지운 팀", As: "admin", Method: "GET", Path: "/teams/{{team}}/members"},
 	)
 	return s
+}
+
+// waitReady 는 보고서가 READY 가 될 때까지 (최대 60초) 기다린다.
+func waitReady(variable, as string) func(context.Context, *Target) error {
+	return func(ctx context.Context, t *Target) error {
+		deadline := time.Now().Add(60 * time.Second)
+		for time.Now().Before(deadline) {
+			res, err := t.Do(ctx, Step{As: as, Method: "GET", Path: "/reports/{{" + variable + "}}"})
+			if err != nil {
+				return err
+			}
+			if body, ok := res.Body.(map[string]any); ok && body["status"] == "READY" {
+				return nil
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		return fmt.Errorf("%s 보고서가 60초 안에 READY 가 되지 않았습니다", variable)
+	}
 }

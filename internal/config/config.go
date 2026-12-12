@@ -38,6 +38,9 @@ type Config struct {
 	Internal  Internal
 	GitHubApp GitHubApp
 
+	// ReportScheduler 가 true 면 매분 주간 보고서 회차·멈춘 보고서를 본다 (REPORT_SCHEDULER_ENABLED, 기본 true. Kotlin report.scheduler-enabled).
+	ReportScheduler bool
+
 	// WebAppURL 은 웹 앱 주소다 (WEB_APP_URL. Kotlin 은 프로필 YAML 의 web-app.url). 끝의 / 는 뗀다.
 	WebAppURL string
 }
@@ -222,6 +225,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	// web-app.url 은 Kotlin 프로필 YAML 에 있다(prod https://durokukie.com, dev https://dev.durokukie.com, local http://localhost:5173)
 	webApp := strings.TrimRight(env("WEB_APP_URL", "http://localhost:5173"), "/")
 	cfg.WebAppURL = webApp
+	if cfg.ReportScheduler, err = strconv.ParseBool(env("REPORT_SCHEDULER_ENABLED", "true")); err != nil {
+		errs = append(errs, fmt.Errorf("REPORT_SCHEDULER_ENABLED: %w", err))
+	}
 	cfg.GitHubApp = GitHubApp{
 		PrivateKey: getenv("GITHUB_APP_PRIVATE_KEY"), Slug: env("GITHUB_APP_SLUG", "kukie-gitops"),
 		APIURL: env("GITHUB_APP_API_URL", "https://api.github.com"), WebURL: env("GITHUB_APP_WEB_URL", "https://github.com"),
