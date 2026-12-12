@@ -21,7 +21,7 @@ type Module interface {
 //	cluster       /clusters, /clusters/aws, /clusters/oke, /aws/install/{code},  4·5
 //	              /oke/install/{code}, /oidc/{issuerTeamId}, /internal/clusters
 //	chat          /conversations, /internal/conversations, /internal/runs       6      옮김
-//	actionplan    /action-plans                                                 6
+//	actionplan    /action-plans, /internal/plans …                             6      /internal 옮김. /action-plans 아직
 //	report        /reports                                                      6
 //	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6
 //	hosting       /hosting                                                      6

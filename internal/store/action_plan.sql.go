@@ -50,6 +50,154 @@ func (q *Queries) CloseActionPlan(ctx context.Context, arg CloseActionPlanParams
 	return i, err
 }
 
+const createActionPlan = `-- name: CreateActionPlan :one
+insert into tbl_action_plan (id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash,
+                             created_at, updated_at)
+values ($1, $2, $3, $4, $5, 'DRAFT', $6, $7, $8, $9, $9)
+returning id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at
+`
+
+type CreateActionPlanParams struct {
+	ID          uuid.UUID
+	Code        string
+	RunID       uuid.UUID
+	ToolCallID  string
+	ToolName    string
+	Risk        string
+	Payload     []byte
+	RequestHash string
+	CreatedAt   time.Time
+}
+
+func (q *Queries) CreateActionPlan(ctx context.Context, arg CreateActionPlanParams) (TblActionPlan, error) {
+	row := q.db.QueryRow(ctx, createActionPlan,
+		arg.ID,
+		arg.Code,
+		arg.RunID,
+		arg.ToolCallID,
+		arg.ToolName,
+		arg.Risk,
+		arg.Payload,
+		arg.RequestHash,
+		arg.CreatedAt,
+	)
+	var i TblActionPlan
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.RunID,
+		&i.ToolCallID,
+		&i.ToolName,
+		&i.Status,
+		&i.Risk,
+		&i.Payload,
+		&i.RequestHash,
+		&i.Decision,
+		&i.ExecutionResult,
+		&i.FailureReason,
+		&i.AppliedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const existsChatRun = `-- name: ExistsChatRun :one
+select exists(select 1 from tbl_chat_run where id = $1)
+`
+
+func (q *Queries) ExistsChatRun(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, existsChatRun, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const getActionPlan = `-- name: GetActionPlan :one
+
+select id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at from tbl_action_plan where id = $1
+`
+
+// 에이전트가 쓰는 내부 계획 API (Kotlin InternalActionPlanController)
+func (q *Queries) GetActionPlan(ctx context.Context, id uuid.UUID) (TblActionPlan, error) {
+	row := q.db.QueryRow(ctx, getActionPlan, id)
+	var i TblActionPlan
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.RunID,
+		&i.ToolCallID,
+		&i.ToolName,
+		&i.Status,
+		&i.Risk,
+		&i.Payload,
+		&i.RequestHash,
+		&i.Decision,
+		&i.ExecutionResult,
+		&i.FailureReason,
+		&i.AppliedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getActionPlanByToolCall = `-- name: GetActionPlanByToolCall :one
+select id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at from tbl_action_plan where run_id = $1 and tool_call_id = $2
+`
+
+type GetActionPlanByToolCallParams struct {
+	RunID      uuid.UUID
+	ToolCallID string
+}
+
+func (q *Queries) GetActionPlanByToolCall(ctx context.Context, arg GetActionPlanByToolCallParams) (TblActionPlan, error) {
+	row := q.db.QueryRow(ctx, getActionPlanByToolCall, arg.RunID, arg.ToolCallID)
+	var i TblActionPlan
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.RunID,
+		&i.ToolCallID,
+		&i.ToolName,
+		&i.Status,
+		&i.Risk,
+		&i.Payload,
+		&i.RequestHash,
+		&i.Decision,
+		&i.ExecutionResult,
+		&i.FailureReason,
+		&i.AppliedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listActionPlanCodesLike = `-- name: ListActionPlanCodesLike :many
+select code from tbl_action_plan where code like $1::text
+`
+
+func (q *Queries) ListActionPlanCodesLike(ctx context.Context, pattern string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listActionPlanCodesLike, pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActionPlansByRun = `-- name: ListActionPlansByRun :many
 
 select id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at from tbl_action_plan where run_id = $1 order by created_at, id
@@ -132,6 +280,105 @@ func (q *Queries) ListActionPlansByRuns(ctx context.Context, runIds []uuid.UUID)
 	return items, nil
 }
 
+const listUnsettledActionPlans = `-- name: ListUnsettledActionPlans :many
+select p.id, p.code, p.run_id, p.tool_call_id, p.tool_name, p.status, p.risk, p.payload, p.request_hash, p.decision, p.execution_result, p.failure_reason, p.applied_at, p.created_at, p.updated_at, s.cluster_id,
+       (r.status in ('running', 'awaiting_approval', 'recovery_required'))::boolean as run_active
+from tbl_action_plan p
+    join tbl_chat_run r on r.id = p.run_id
+    join tbl_chat_session s on s.id = r.session_id
+where p.tool_name = $1
+  and (p.status in ('APPROVED', 'EXECUTING')
+    or (p.status = 'APPLIED' and p.execution_result -> 'sync_result' ->> 'status' = $2::text))
+order by p.id
+`
+
+type ListUnsettledActionPlansParams struct {
+	ToolName string
+	Watching string
+}
+
+type ListUnsettledActionPlansRow struct {
+	TblActionPlan TblActionPlan
+	ClusterID     uuid.UUID
+	RunActive     bool
+}
+
+// 그 도구의 계획 중 끝나지 않은 것: 결과 없이 승인·실행 상태이거나, 머지는 기록됐는데 sync 를 아직 지켜보는 중이다.
+func (q *Queries) ListUnsettledActionPlans(ctx context.Context, arg ListUnsettledActionPlansParams) ([]ListUnsettledActionPlansRow, error) {
+	rows, err := q.db.Query(ctx, listUnsettledActionPlans, arg.ToolName, arg.Watching)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnsettledActionPlansRow{}
+	for rows.Next() {
+		var i ListUnsettledActionPlansRow
+		if err := rows.Scan(
+			&i.TblActionPlan.ID,
+			&i.TblActionPlan.Code,
+			&i.TblActionPlan.RunID,
+			&i.TblActionPlan.ToolCallID,
+			&i.TblActionPlan.ToolName,
+			&i.TblActionPlan.Status,
+			&i.TblActionPlan.Risk,
+			&i.TblActionPlan.Payload,
+			&i.TblActionPlan.RequestHash,
+			&i.TblActionPlan.Decision,
+			&i.TblActionPlan.ExecutionResult,
+			&i.TblActionPlan.FailureReason,
+			&i.TblActionPlan.AppliedAt,
+			&i.TblActionPlan.CreatedAt,
+			&i.TblActionPlan.UpdatedAt,
+			&i.ClusterID,
+			&i.RunActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockActionPlan = `-- name: LockActionPlan :one
+select id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at from tbl_action_plan where id = $1 for update
+`
+
+func (q *Queries) LockActionPlan(ctx context.Context, id uuid.UUID) (TblActionPlan, error) {
+	row := q.db.QueryRow(ctx, lockActionPlan, id)
+	var i TblActionPlan
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.RunID,
+		&i.ToolCallID,
+		&i.ToolName,
+		&i.Status,
+		&i.Risk,
+		&i.Payload,
+		&i.RequestHash,
+		&i.Decision,
+		&i.ExecutionResult,
+		&i.FailureReason,
+		&i.AppliedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockActionPlanCodes = `-- name: LockActionPlanCodes :exec
+select pg_advisory_xact_lock(hashtext($1::text))
+`
+
+// 같은 분에 만드는 계획의 표시용 code 가 겹치지 않게, 그 분의 code 를 만드는 동안 트랜잭션 잠금을 건다.
+func (q *Queries) LockActionPlanCodes(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockActionPlanCodes, key)
+	return err
+}
+
 const lockOpenActionPlanIDsByRun = `-- name: LockOpenActionPlanIDsByRun :many
 select id from tbl_action_plan
 where run_id = $1 and status in ('DRAFT', 'WAITING_APPROVAL', 'APPROVED', 'EXECUTING')
@@ -157,4 +404,56 @@ func (q *Queries) LockOpenActionPlanIDsByRun(ctx context.Context, runID uuid.UUI
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveActionPlan = `-- name: SaveActionPlan :one
+update tbl_action_plan set
+    status = $2, payload = $3, decision = $4, execution_result = $5, failure_reason = $6, applied_at = $7,
+    updated_at = $8
+where id = $1
+returning id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash, decision, execution_result, failure_reason, applied_at, created_at, updated_at
+`
+
+type SaveActionPlanParams struct {
+	ID              uuid.UUID
+	Status          string
+	Payload         []byte
+	Decision        []byte
+	ExecutionResult []byte
+	FailureReason   *string
+	AppliedAt       *time.Time
+	UpdatedAt       time.Time
+}
+
+// 상태 전이 뒤 바뀔 수 있는 칸을 모두 쓴다 (Kotlin 엔티티 flush).
+func (q *Queries) SaveActionPlan(ctx context.Context, arg SaveActionPlanParams) (TblActionPlan, error) {
+	row := q.db.QueryRow(ctx, saveActionPlan,
+		arg.ID,
+		arg.Status,
+		arg.Payload,
+		arg.Decision,
+		arg.ExecutionResult,
+		arg.FailureReason,
+		arg.AppliedAt,
+		arg.UpdatedAt,
+	)
+	var i TblActionPlan
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.RunID,
+		&i.ToolCallID,
+		&i.ToolName,
+		&i.Status,
+		&i.Risk,
+		&i.Payload,
+		&i.RequestHash,
+		&i.Decision,
+		&i.ExecutionResult,
+		&i.FailureReason,
+		&i.AppliedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
