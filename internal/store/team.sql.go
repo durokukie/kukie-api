@@ -288,6 +288,18 @@ func (q *Queries) GetTeamsByIDs(ctx context.Context, ids []uuid.UUID) ([]TblTeam
 	return items, nil
 }
 
+const isAnyTeamAdmin = `-- name: IsAnyTeamAdmin :one
+select exists(select 1 from tbl_team_membership where user_id = $1 and role = 'ADMIN')
+`
+
+// 어느 팀에서든 관리자인지 (Kotlin TeamPermission.requireAnyTeamAdmin)
+func (q *Queries) IsAnyTeamAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isAnyTeamAdmin, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listMembershipsByTeam = `-- name: ListMembershipsByTeam :many
 select id, team_id, user_id, role, created_at, updated_at from tbl_team_membership where team_id = $1 order by created_at, id
 `

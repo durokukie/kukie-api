@@ -157,6 +157,19 @@ func run() error {
 		return []string{"HOSTING_STATE_BUCKET=kukie_hosting_state", "HOSTING_COMMANDS_QUEUE_URL=" + f.QueueURL(), "AWS_ENDPOINT_URL_S3=" + f.URL,
 			"AWS_ENDPOINT_URL_SQS=" + f.URL, "HOSTING_GITHUBAPP=kukie-hosting-dev", "HOSTING_AGENTPOLLWAIT=1s", "HOSTING_AGENTDEPLOYWAIT=1s"}
 	}
+	// GPU 노드 그룹: 서버마다 가짜 EKS 의 prod 에 GPU 그룹 하나, 일반 그룹 하나
+	for _, f := range []*testsupport.FakeAWS{kotlinAWS, goAWS} {
+		f.Do(func(f *testsupport.FakeAWS) {
+			f.Nodegroups["prod"] = []testsupport.FakeNodegroup{
+				{Name: "gpu", InstanceTypes: []string{"g6e.xlarge"}, Status: "ACTIVE", Desired: 0, Min: 0, Max: 2},
+				{Name: "general", InstanceTypes: []string{"m7g.large"}, Status: "ACTIVE", Desired: 2, Min: 1, Max: 3},
+			}
+		})
+	}
+	// 모델 후보: 두 서버가 같은 가짜 허깅페이스를 부른다
+	hf := testsupport.StartFakeHuggingFace()
+	defer hf.Close()
+	compare.SetUpFakeHuggingFace(hf)
 	cipher, err := cluster.NewCipher(credentialKey)
 	if err != nil {
 		return err
@@ -173,6 +186,7 @@ func run() error {
 		"SPRING_DATA_REDIS_HOST=" + redisHost, "SPRING_DATA_REDIS_PORT=" + redisPort,
 		// AI 키는 없다: 보고서는 가짜 오픈소스 모델만 정리한다
 		"OSS_LLM_MODEL=compare-model", "OSS_LLM_API_KEY=compare-llm-key", "ANTHROPIC_API_KEY=", "OPENAI_API_KEY=",
+		"HUGGINGFACE_APIURL=" + hf.APIURL(), "HF_TOKEN=",
 	}
 	kotlinCmd := exec.CommandContext(ctx, "java", "-jar", *kotlinJar,
 		"--server.port="+kotlinPort, "--spring.profiles.active=local", "--report.scheduler-enabled=false",
@@ -221,12 +235,11 @@ func run() error {
 	target := func(name, port, db string, gh *testsupport.FakeGitHub, llm *testsupport.FakeLLM, oci *testsupport.FakeOCIDomain, fakeAWS *testsupport.FakeAWS,
 		fakeHosting *testsupport.FakeHostingAWS) (*compare.Target, error) {
 		pool, err := pgxpool.New(ctx, dbURL[db])
-		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, AWS: fakeAWS, Hosting: fakeHosting,
-			Cipher: cipher, Tokens: tokens,
+		return &compare.Target{Name: name, URL: "http://localhost:" + port, DB: pool, GitHub: gh, LLM: llm, OCI: oci, AWS: fakeAWS, Hosting: fakeHosting, Kube: kube, Cipher: cipher, Tokens: tokens,
 			Vars: map[string]string{"kubeServer": kube.URL, "kubeCA": kube.CAData, "kubeToken": kube.Token,
 				"realServer": *realServer, "realCA": *realCA, "realToken": *realToken},
 			Replace: map[string]string{gh.URL: "<fake-github>", llm.URL: "<fake-llm>", kube.URL: "<fake-kubernetes>", oci.URL: "<fake-oci>",
-				fakeHosting.URL: "<fake-s3>"}}, err
+				hf.URL: "<fake-huggingface>", fakeHosting.URL: "<fake-s3>"}}, err
 	}
 	kotlin, err := target("Kotlin", kotlinPort, "kukie_kotlin", kotlinGH, kotlinLLM, kotlinOCI, kotlinAWS, kotlinHosting)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,8 @@ type Config struct {
 	Internal  Internal
 	GitHubApp GitHubApp
 	Hosting   Hosting
+	// HuggingFace 는 모델 후보 갱신이 부른다.
+	HuggingFace HuggingFace
 
 	// AI 는 보고서 정리에 쓴다. 키가 다 없으면 보고서는 AI 없는 기본형이다.
 	AI AI
@@ -162,6 +165,26 @@ type Cluster struct {
 	AWSRegion string
 	// AWS 는 고객 AWS 계정 연결 설정이다 (Kotlin cluster.aws.*).
 	AWS AWSConnection
+	// GPU 는 Kotlin ClusterGpuProperties (cluster.gpu.*) 다.
+	GPU GPU
+}
+
+// GPU 는 서버가 고객 클러스터에 만드는 GPU 리소스의 설정이다 (Kotlin ClusterGpuProperties). 이미지는 digest 로 고정한다.
+type GPU struct {
+	// PrecheckImage 는 사전 검사 Job 의 이미지다 (CLUSTER_GPU_PRECHECKIMAGE). 고객 클러스터가 받을 수 있는지도 같이 본다.
+	PrecheckImage string
+}
+
+// HuggingFace 는 GPU 화면의 모델 후보를 받아 오는 허깅페이스 API 다 (Kotlin HuggingFaceProperties, hugging-face.*).
+type HuggingFace struct {
+	// APIURL 은 HUGGINGFACE_APIURL (기본 https://huggingface.co/api).
+	APIURL string
+	// Token 은 HF_TOKEN. 없으면 익명으로 부른다.
+	Token string
+	// RefreshCooldown 은 성공한 갱신 뒤 다음 갱신까지 기다리는 시간이다 (HUGGINGFACE_REFRESHCOOLDOWN, 기본 PT1M).
+	RefreshCooldown time.Duration
+	// RefreshLockTimeout 은 갱신이 도는 동안 잠금을 쥐는 시간이다 (HUGGINGFACE_REFRESHLOCKTIMEOUT, 기본 PT5M).
+	RefreshLockTimeout time.Duration
 }
 
 // AWSConnection 은 Kotlin ClusterAwsProperties 다. 환경 변수 이름은 Spring 이 cluster.aws.* 를 읽는 이름과 같다.
@@ -359,6 +382,22 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("CLUSTER_ALLOW_LOCAL: %w", err))
 	}
 
+	cfg.Cluster.GPU.PrecheckImage = env("CLUSTER_GPU_PRECHECKIMAGE",
+		"curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69")
+	if !digestPinned.MatchString(cfg.Cluster.GPU.PrecheckImage) {
+		errs = append(errs, fmt.Errorf("CLUSTER_GPU_PRECHECKIMAGE 는 @sha256:<64자> 로 고정해야 합니다: %q", cfg.Cluster.GPU.PrecheckImage))
+	}
+	cfg.HuggingFace = HuggingFace{APIURL: env("HUGGINGFACE_APIURL", "https://huggingface.co/api"), Token: getenv("HF_TOKEN")}
+	if strings.TrimSpace(cfg.HuggingFace.APIURL) == "" {
+		errs = append(errs, errors.New("HUGGINGFACE_APIURL 이 비어 있습니다"))
+	}
+	if cfg.HuggingFace.RefreshCooldown, err = springDuration(env("HUGGINGFACE_REFRESHCOOLDOWN", "PT1M")); err != nil {
+		errs = append(errs, fmt.Errorf("HUGGINGFACE_REFRESHCOOLDOWN: %w", err))
+	}
+	if cfg.HuggingFace.RefreshLockTimeout, err = springDuration(env("HUGGINGFACE_REFRESHLOCKTIMEOUT", "PT5M")); err != nil {
+		errs = append(errs, fmt.Errorf("HUGGINGFACE_REFRESHLOCKTIMEOUT: %w", err))
+	}
+
 	cfg.Internal = Internal{Token: getenv("KUKIE_INTERNAL_TOKEN"), GatewayToken: getenv("KUKIE_GATEWAY_INTERNAL_TOKEN")}
 	// Kotlin InternalProperties 와 같은 규칙: 게이트웨이 토큰이 새면 에이전트 API 까지 열리지 않게 둘이 달라야 한다.
 	if g := cfg.Internal.GatewayToken; g != "" && (strings.TrimSpace(g) == "" || g == cfg.Internal.Token) {
@@ -427,8 +466,14 @@ func FromJDBC(jdbcURL, user, password string) (Database, error) {
 	return Database{URL: u.String(), Host: u.Host + u.Path, IgnoredParams: ignored}, nil
 }
 
-// springDuration 은 Spring 의 기간 표기(30m, 30d)를 읽는다. Go 의 time.ParseDuration 은 "d"(일)를 모른다.
+// digestPinned 는 Kotlin ClusterGpuProperties 의 @Pattern 이다.
+var digestPinned = regexp.MustCompile(`.*@sha256:[a-f0-9]{64}$`)
+
+// springDuration 은 Spring 의 기간 표기(30m, 30d, ISO-8601 의 PT1M)를 읽는다. Go 의 time.ParseDuration 은 "d"(일)와 ISO 를 모른다.
 func springDuration(s string) (time.Duration, error) {
+	if iso, ok := strings.CutPrefix(strings.ToUpper(s), "PT"); ok && iso != "" {
+		return time.ParseDuration(strings.ToLower(iso))
+	}
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(days)
 		if err != nil || n < 0 {

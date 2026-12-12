@@ -27,6 +27,131 @@ type FakeKubernetes struct {
 	mu sync.Mutex
 	// namespaceStatus 는 namespace → default ServiceAccount 를 읽을 때 줄 상태 코드다. 없으면 200 (namespace 가 있다).
 	namespaceStatus map[string]int
+	// jobs 는 만든 Job 이름 → 받은 본문, jobConditions 는 Job 이름 → status.conditions, pods 는 Job 이름 → 그 Pod 다.
+	jobs          map[string]map[string]any
+	jobConditions map[string][]any
+	pods          map[string]map[string]any
+	// gpuStatus 가 0 이 아니면 Job·Pod 요청에 이 상태 코드만 준다 (권한 없음·고장 흉내).
+	gpuStatus int
+}
+
+// Jobs 는 받은 Job 본문들이다 (이름 → 본문).
+func (f *FakeKubernetes) Jobs() map[string]map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]map[string]any{}
+	for k, v := range f.jobs {
+		out[k] = v
+	}
+	return out
+}
+
+// SetPrecheckPod 은 그 Job 의 Pod 를 정한다. nil 이면 Pod 가 없다.
+func (f *FakeKubernetes) SetPrecheckPod(job string, pod map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pods == nil {
+		f.pods = map[string]map[string]any{}
+	}
+	if pod == nil {
+		delete(f.pods, job)
+		return
+	}
+	f.pods[job] = pod
+}
+
+// SetJobConditions 는 그 Job 의 status.conditions 다. Job 이 없으면 만든다.
+func (f *FakeKubernetes) SetJobConditions(job string, conditions ...map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.jobs == nil {
+		f.jobs = map[string]map[string]any{}
+	}
+	if f.jobs[job] == nil {
+		f.jobs[job] = map[string]any{"metadata": map[string]any{"name": job}}
+	}
+	if f.jobConditions == nil {
+		f.jobConditions = map[string][]any{}
+	}
+	f.jobConditions[job] = nil
+	for _, c := range conditions {
+		f.jobConditions[job] = append(f.jobConditions[job], c)
+	}
+}
+
+// SetGPUStatus 는 Job·Pod 요청에 줄 상태 코드다. 0 이면 정상으로 돌린다.
+func (f *FakeKubernetes) SetGPUStatus(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gpuStatus = status
+}
+
+// ResetGPU 는 Job·Pod 상태를 비운다.
+func (f *FakeKubernetes) ResetGPU() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jobs, f.jobConditions, f.pods, f.gpuStatus = nil, nil, nil, 0
+}
+
+// gpu 는 사전 검사 Job·Pod 요청이면 답하고 true 다.
+func (f *FakeKubernetes) gpu(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	isJobs := strings.HasPrefix(path, "/apis/batch/v1/namespaces/") && strings.Contains(path, "/jobs")
+	isPods := strings.HasPrefix(path, "/api/v1/namespaces/") && strings.HasSuffix(path, "/pods")
+	if !isJobs && !isPods {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gpuStatus != 0 {
+		w.WriteHeader(f.gpuStatus)
+		return true
+	}
+	write := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	switch {
+	case isJobs && r.Method == http.MethodPost && strings.HasSuffix(path, "/jobs"):
+		var job map[string]any
+		if json.NewDecoder(r.Body).Decode(&job) != nil {
+			write(http.StatusBadRequest, map[string]any{"kind": "Status", "code": 400})
+			return true
+		}
+		name, _ := job["metadata"].(map[string]any)["name"].(string)
+		if f.jobs == nil {
+			f.jobs = map[string]map[string]any{}
+		}
+		if _, ok := f.jobs[name]; ok {
+			write(http.StatusConflict, map[string]any{"kind": "Status", "code": 409, "reason": "AlreadyExists"})
+			return true
+		}
+		f.jobs[name] = job
+		write(http.StatusCreated, job)
+	case isJobs && r.Method == http.MethodGet:
+		name := path[strings.LastIndex(path, "/")+1:]
+		job, ok := f.jobs[name]
+		if !ok {
+			write(http.StatusNotFound, map[string]any{"kind": "Status", "code": 404, "reason": "NotFound"})
+			return true
+		}
+		out := map[string]any{"metadata": job["metadata"], "status": map[string]any{}}
+		if c := f.jobConditions[name]; c != nil {
+			out["status"] = map[string]any{"conditions": c}
+		}
+		write(http.StatusOK, out)
+	case isPods && r.Method == http.MethodGet:
+		job, _ := strings.CutPrefix(r.URL.Query().Get("labelSelector"), "batch.kubernetes.io/job-name=")
+		items := []any{}
+		if pod, ok := f.pods[job]; ok {
+			items = append(items, pod)
+		}
+		write(http.StatusOK, map[string]any{"kind": "PodList", "items": items})
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+	return true
 }
 
 // SetNamespaceStatus 는 그 namespace 의 default ServiceAccount 를 읽을 때 줄 상태 코드를 정한다 (404 면 namespace 가 없다).
@@ -68,7 +193,14 @@ var prometheusValues = []struct{ contains, value string }{
 
 func (f *FakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 	f.calls.Add(1)
-	if r.Method != http.MethodGet || !f.authorized(r.Header.Get("Authorization")) {
+	if !f.authorized(r.Header.Get("Authorization")) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if f.gpu(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

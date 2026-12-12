@@ -99,3 +99,7 @@ delete from tbl_team_invitation where team_id = $1;
 
 -- name: DeleteMembershipsByTeam :exec
 delete from tbl_team_membership where team_id = $1;
+
+-- name: IsAnyTeamAdmin :one
+-- 어느 팀에서든 관리자인지 (Kotlin TeamPermission.requireAnyTeamAdmin)
+select exists(select 1 from tbl_team_membership where user_id = $1 and role = 'ADMIN');
