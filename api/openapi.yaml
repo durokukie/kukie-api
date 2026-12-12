@@ -4783,6 +4783,14 @@ paths:
     post:
       description: 스크립트가 만든 ServiceAccount 토큰 kubeconfig({kubeconfig, clusterName})로 코드를 만든 팀 관리자의 이름으로 등록한다. 답과 오류는 셸이 읽을 한 줄 글(text/plain)이다.
       operationId: complete-oke-install
+      parameters:
+        - description: 연결 코드
+          in: path
+          name: code
+          required: true
+          schema:
+            description: 연결 코드
+            type: string
       requestBody:
         content:
           application/json:
