@@ -1,7 +1,8 @@
 // Package actionplan 은 에이전트가 클러스터를 바꾸기 전에 세우는 실행 계획이다 (Kotlin actionplan).
 //
-// 옮긴 것: 응답 모양(PlanResponse)과 run 이 끝날 때 열린 계획을 닫는 규칙.
-// 아직: /action-plans 화면 API, 에이전트의 계획 만들기·예행·승인·결과 기록.
+// 옮긴 것: 응답 모양(PlanResponse), run 이 끝날 때 열린 계획을 닫는 규칙,
+// 에이전트의 /internal/runs/{runId}/plans·/internal/plans/* (만들기·예행·제안·승인·실행·결과·sync·닫기).
+// 아직: 화면의 /action-plans 목록·상세.
 package actionplan
 
 import (

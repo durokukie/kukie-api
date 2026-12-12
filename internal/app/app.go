@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
+	"github.com/durokukie/kukie-api/internal/actionplan"
 	"github.com/durokukie/kukie-api/internal/activity"
 	"github.com/durokukie/kukie-api/internal/auth"
 	"github.com/durokukie/kukie-api/internal/chat"
@@ -54,6 +55,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	authSvc := auth.NewService(pool, tokens, sessions, github)
 	teamSvc := team.NewService(pool, team.NewLinkCodec(cfg.Auth.JWTSecret), team.LogMailer{Logger: logger})
 	chatSvc := chat.NewService(pool)
+	internal := auth.NewInternalGuard(cfg.Internal.Token)
 
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
 	e, api := httpapi.New(httpapi.Deps{
@@ -68,7 +70,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			issuer,
 			cluster.NewHandler(cluster.NewService(pool, logger, cipher, cluster.NewAddressChecker(cfg.Cluster.AllowLocal)), authn),
 			chat.NewHandler(chatSvc, authn),
-			chat.NewInternalHandler(chatSvc, authn, auth.NewInternalGuard(cfg.Internal.Token)),
+			chat.NewInternalHandler(chatSvc, authn, internal),
+			actionplan.NewInternalHandler(actionplan.NewService(pool), internal),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer}, nil

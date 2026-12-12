@@ -20,3 +20,50 @@ returning *;
 
 -- name: ListActionPlansByRuns :many
 select * from tbl_action_plan where run_id = any(@run_ids::uuid[]) order by created_at, id;
+
+-- 에이전트가 쓰는 내부 계획 API (Kotlin InternalActionPlanController)
+
+-- name: GetActionPlan :one
+select * from tbl_action_plan where id = $1;
+
+-- name: LockActionPlan :one
+select * from tbl_action_plan where id = $1 for update;
+
+-- name: GetActionPlanByToolCall :one
+select * from tbl_action_plan where run_id = $1 and tool_call_id = $2;
+
+-- name: LockActionPlanCodes :exec
+-- 같은 분에 만드는 계획의 표시용 code 가 겹치지 않게, 그 분의 code 를 만드는 동안 트랜잭션 잠금을 건다.
+select pg_advisory_xact_lock(hashtext(@key::text));
+
+-- name: ListActionPlanCodesLike :many
+select code from tbl_action_plan where code like @pattern::text;
+
+-- name: CreateActionPlan :one
+insert into tbl_action_plan (id, code, run_id, tool_call_id, tool_name, status, risk, payload, request_hash,
+                             created_at, updated_at)
+values ($1, $2, $3, $4, $5, 'DRAFT', $6, $7, $8, $9, $9)
+returning *;
+
+-- name: SaveActionPlan :one
+-- 상태 전이 뒤 바뀔 수 있는 칸을 모두 쓴다 (Kotlin 엔티티 flush).
+update tbl_action_plan set
+    status = $2, payload = $3, decision = $4, execution_result = $5, failure_reason = $6, applied_at = $7,
+    updated_at = $8
+where id = $1
+returning *;
+
+-- name: ExistsChatRun :one
+select exists(select 1 from tbl_chat_run where id = $1);
+
+-- name: ListUnsettledActionPlans :many
+-- 그 도구의 계획 중 끝나지 않은 것: 결과 없이 승인·실행 상태이거나, 머지는 기록됐는데 sync 를 아직 지켜보는 중이다.
+select sqlc.embed(p), s.cluster_id,
+       (r.status in ('running', 'awaiting_approval', 'recovery_required'))::boolean as run_active
+from tbl_action_plan p
+    join tbl_chat_run r on r.id = p.run_id
+    join tbl_chat_session s on s.id = r.session_id
+where p.tool_name = @tool_name
+  and (p.status in ('APPROVED', 'EXECUTING')
+    or (p.status = 'APPLIED' and p.execution_result -> 'sync_result' ->> 'status' = @watching::text))
+order by p.id;

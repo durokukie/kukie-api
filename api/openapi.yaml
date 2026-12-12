@@ -273,6 +273,47 @@ components:
         - conversation
         - session
       type: object
+    CreateInputBody:
+      additionalProperties: true
+      properties:
+        payload:
+          description: JSON 객체. intent·args·command·target·expected_effects … (모양은 에이전트가 정한다)
+        requestHash:
+          maxLength: 64
+          type: string
+        risk:
+          enum:
+            - caution
+            - destructive
+          type: string
+        toolCallId:
+          maxLength: 64
+          type: string
+        toolName:
+          maxLength: 50
+          type: string
+      required:
+        - toolCallId
+        - toolName
+        - risk
+        - requestHash
+        - payload
+      type: object
+    DecisionInputBody:
+      additionalProperties: true
+      properties:
+        approved:
+          type: boolean
+        call:
+          description: 승인하려는 호출 {tool, args, command, risk, target}. 승인이면 꼭 있어야 하고 계획과 같아야 한다. 거절이면 없거나 null
+        userId:
+          description: 결정한 사람
+          format: uuid
+          type: string
+      required:
+        - approved
+        - userId
+      type: object
     Discovery:
       additionalProperties: false
       properties:
@@ -312,6 +353,24 @@ components:
         - id_token_signing_alg_values_supported
         - claims_supported
       type: object
+    DryRunInputBody:
+      additionalProperties: true
+      properties:
+        status:
+          enum:
+            - succeeded
+            - failed
+            - unsupported
+          type: string
+        stderr:
+          type: string
+        stdout:
+          type: string
+      required:
+        - status
+        - stdout
+        - stderr
+      type: object
     Error:
       additionalProperties: false
       properties:
@@ -328,6 +387,21 @@ components:
       required:
         - code
         - message
+      type: object
+    FailInputBody:
+      additionalProperties: true
+      properties:
+        reason:
+          enum:
+            - PERMISSION_DENIED
+            - CONCURRENT_MODIFICATION
+            - DRY_RUN_FAILED
+            - EXECUTION_FAILED
+            - VERIFICATION_FAILED
+            - VERIFICATION_TIMEOUT
+          type: string
+      required:
+        - reason
       type: object
     HealthBody:
       additionalProperties: false
@@ -573,6 +647,16 @@ components:
         - code
         - redirectUri
       type: object
+    OfferInputBody:
+      additionalProperties: true
+      properties:
+        decisionGuidance:
+          type: string
+        pullRequest:
+          description: GitOps 길에서 승인 전에 연 PR {number, url}. kubectl 길이면 없거나 null
+      required:
+        - decisionGuidance
+      type: object
     OrphanedOutputBody:
       additionalProperties: false
       properties:
@@ -779,6 +863,34 @@ components:
         - time
         - timeZone
       type: object
+    ResultInputBody:
+      additionalProperties: true
+      properties:
+        exitCode:
+          format: int64
+          maximum: 2147483647
+          minimum: -2147483648
+          type:
+            - integer
+            - "null"
+        mergeCommit:
+          description: GitOps 길에서 PR 을 머지한 커밋
+          type:
+            - string
+            - "null"
+        stderr:
+          type: string
+        stdout:
+          type: string
+        success:
+          type: boolean
+        syncResult:
+          description: GitOps 길에서 머지 뒤 지켜본 ArgoCD sync 결과 (JSON 객체)
+      required:
+        - success
+        - stdout
+        - stderr
+      type: object
     RunResponse:
       additionalProperties: false
       properties:
@@ -934,6 +1046,14 @@ components:
       required:
         - run
         - created
+      type: object
+    SyncInputBody:
+      additionalProperties: true
+      properties:
+        syncResult:
+          description: JSON 객체
+      required:
+        - syncResult
       type: object
     TeamInvitationResponse:
       additionalProperties: false
@@ -1093,6 +1213,21 @@ components:
         - error
         - startedAt
         - finishedAt
+      type: object
+    UnsettledResponse:
+      additionalProperties: false
+      properties:
+        clusterId:
+          type: string
+        plan:
+          $ref: "#/components/schemas/PlanResponse"
+        runActive:
+          description: 계획의 run 이 아직 진행 중인지
+          type: boolean
+      required:
+        - plan
+        - clusterId
+        - runActive
       type: object
     UpdateInputBody:
       additionalProperties: true
@@ -2344,6 +2479,354 @@ paths:
       summary: requestId 로 run 찾기
       tags:
         - internal
+  /internal/plans/unsettled:
+    get:
+      operationId: get-unsettled-plans
+      parameters:
+        - explode: false
+          in: query
+          name: toolName
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/UnsettledResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 그 도구의 끝나지 않은 계획
+      tags:
+        - internal
+  /internal/plans/{planId}:
+    get:
+      operationId: get-plan
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 계획 하나
+      tags:
+        - internal
+  /internal/plans/{planId}/decision:
+    post:
+      operationId: decide-plan
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 승인·거절
+      tags:
+        - internal
+  /internal/plans/{planId}/dry-run:
+    post:
+      operationId: record-dry-run
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DryRunInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 예행 결과 (DRAFT 만. failed 면 FAILED)
+      tags:
+        - internal
+  /internal/plans/{planId}/fail:
+    post:
+      operationId: fail-plan
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FailInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 열린 계획을 사유와 함께 FAILED 로
+      tags:
+        - internal
+  /internal/plans/{planId}/offer:
+    post:
+      operationId: offer-plan
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 승인 요청 (예행 통과한 DRAFT → WAITING_APPROVAL)
+      tags:
+        - internal
+  /internal/plans/{planId}/result:
+    post:
+      operationId: record-plan-result
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResultInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 실행 결과 (성공·exit 0 이면 APPLIED, 아니면 FAILED)
+      tags:
+        - internal
+  /internal/plans/{planId}/stale:
+    post:
+      operationId: mark-plan-stale
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 결정 전 계획을 STALE 로 (이미 STALE 이면 그대로)
+      tags:
+        - internal
+  /internal/plans/{planId}/start:
+    post:
+      operationId: start-plan
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 실행 시작 (APPROVED → EXECUTING)
+      tags:
+        - internal
+  /internal/plans/{planId}/sync-result:
+    post:
+      operationId: record-sync-result
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 머지 뒤 sync 결과
+      tags:
+        - internal
+  /internal/plans/{planId}/unknown:
+    post:
+      operationId: mark-plan-unknown
+      parameters:
+        - in: path
+          name: planId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 결과 없는 승인·실행 계획을 UNKNOWN 으로
+      tags:
+        - internal
   /internal/runs/interrupt-orphaned:
     post:
       operationId: interrupt-orphaned-runs
@@ -2403,6 +2886,78 @@ paths:
       security:
         - internal: []
       summary: run 진행 상황 적기
+      tags:
+        - internal
+  /internal/runs/{runId}/plans:
+    get:
+      operationId: get-run-plans
+      parameters:
+        - in: path
+          name: runId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: 주면 그 호출의 계획만 (0~1개)
+          explode: false
+          in: query
+          name: toolCallId
+          schema:
+            description: 주면 그 호출의 계획만 (0~1개)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/PlanResponse"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: run 의 계획 목록 (만든 순)
+      tags:
+        - internal
+    post:
+      operationId: create-plan
+      parameters:
+        - in: path
+          name: runId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 계획 만들기 (새로 만들면 201, 같은 toolCallId 면 200)
       tags:
         - internal
   /oidc/{issuerTeamId}/.well-known/openid-configuration:
