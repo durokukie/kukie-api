@@ -28,7 +28,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 작업 기록 | `/conversations/{id}/worklog(/markdown)` | #17 | ✅ (`WorklogMarkdownTest`, `ChatIntegrationTest` 작업내역 경우) | ✅ | ❌ |
 | Action Plan | `/action-plans/**`, `/internal/runs/{id}/plans`, `/internal/plans/**` | #18, #19 | ✅ (`InternalActionPlanIntegrationTest` 19, `ActionPlanIntegrationTest` 6) | ✅ | ❌ |
 | 보고서 | `/conversations/{id}/reports`, `/clusters/{id}/weekly-reports`, `/reports/**`, 매분 스케줄러 | #23 | ✅ (`ReportIntegrationTest` 13, `ReportMarkdownTest` 11, `WeeklyReportSchedulerTest` 4, `ReportTest`) | ✅ (보고서 본문까지, [4회차](compare.md#4회차--2026-12-12-pr-23-보고서)) | ❌ |
-| 보고서의 AI 정리 | 오픈소스 모델 → Claude(키 있으면) 또는 OpenAI, 프롬프트·답 스키마, 비밀 가리기 | #24 | ✅ (`ReportOutlinePromptTest`, `ClaudeReportOutlineClientTest`, `OpenAiReportOutlineClientTest`, `FallbackReportOutlineClientTest`, `HostingSecretMaskTest` + 오픈소스 모델 클라이언트·Redis 설정 시험) | ✅ (가짜 오픈소스 모델이 받은 요청과 그 답으로 만든 보고서) | ❌ (실제 Claude·OpenAI·vLLM 으로 안 해 봄) |
+| 보고서의 AI 정리 | 오픈소스 모델 → Claude(키 있으면) 또는 OpenAI, 프롬프트·답 스키마, 비밀 가리기 | #24 | ✅ (`ReportOutlinePromptTest`, `ClaudeReportOutlineClientTest`, `OpenAiReportOutlineClientTest`, `FallbackReportOutlineClientTest`, `HostingSecretMaskTest` + 오픈소스 모델 클라이언트·Redis 설정 시험) | ✅ (가짜 오픈소스 모델이 받은 요청과 그 답으로 만든 보고서, [5회차](compare.md#5회차--2026-12-12-pr-24-보고서-ai-정리)) | ❌ (실제 Claude·OpenAI·vLLM 으로 안 해 봄) |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
 ## 아직 옮기지 않은 것
