@@ -27,7 +27,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 에이전트 내부 API | `/internal/conversations/**`, `/internal/runs/**` | #16 | ✅ | ✅ | ❌ (kukie-agent 를 붙여 보지 않음) |
 | 작업 기록 | `/conversations/{id}/worklog(/markdown)` | #17 | ✅ (`WorklogMarkdownTest`, `ChatIntegrationTest` 작업내역 경우) | ✅ | ❌ |
 | Action Plan | `/action-plans/**`, `/internal/runs/{id}/plans`, `/internal/plans/**` | #18, #19 | ✅ (`InternalActionPlanIntegrationTest` 19, `ActionPlanIntegrationTest` 6) | ✅ | ❌ |
-| 보고서 | `/conversations/{id}/reports`, `/clusters/{id}/weekly-reports`, `/reports/**`, 매분 스케줄러 | #23 | ✅ (`ReportIntegrationTest` 13, `ReportMarkdownTest` 11, `WeeklyReportSchedulerTest` 4, `ReportTest`) | 아래 결과 | ❌ |
+| 보고서 | `/conversations/{id}/reports`, `/clusters/{id}/weekly-reports`, `/reports/**`, 매분 스케줄러 | #23 | ✅ (`ReportIntegrationTest` 13, `ReportMarkdownTest` 11, `WeeklyReportSchedulerTest` 4, `ReportTest`) | ✅ (보고서 본문까지, [4회차](compare.md#4회차--2026-12-12-pr-23-보고서)) | ❌ |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
 ## 아직 옮기지 않은 것

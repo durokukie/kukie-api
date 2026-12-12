@@ -102,6 +102,13 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 4회차 — 2026-12-12, PR #23 (보고서)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48941326143). **147 단계 중 145 같음, 알고 받아들인 차이 2, 다름 0.**
+
+- 보고서 18 단계(만들기 15 + 기다리기 3)가 **첫 실행부터 모두 같았다.** 두 서버가 뒤에서 만든 대화 보고서·주간 보고서·개인 보고서의 Markdown 본문을 글자 단위로 비교했다 (시각은 모양만). AI 키가 없어 둘 다 기본형이고, 운영 지표는 둘 다 "Prometheus 를 읽지 못함"이다.
+- ⚠️ 2개는 앞 회차와 같은 알고 있는 차이다 (이중 위반 이메일 문구, 계획서 YAML 따옴표).
+
 ### 3회차 — 2026-12-12, 같은 Kotlin 커밋, PR #22 셋째 커밋 (문서만 바꾼 커밋)
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48939613344). **다름 1 — 코드를 바꾸지 않았는데 2회차와 결과가 달랐다.**
