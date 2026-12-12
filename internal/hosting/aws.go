@@ -76,6 +76,8 @@ func NewAWS(ctx context.Context, c AWSConfig, logger *slog.Logger) (*AWS, error)
 		return nil, err
 	}
 	s3Client := s3.NewFromConfig(cfg, func(o *s3.Options) {
+		// 배포기가 체크섬 없이 올린 파일마다 "검증하지 않음" 로그를 남기지 않는다
+		o.DisableLogOutputChecksumValidationSkipped = true
 		if c.S3Endpoint != "" {
 			o.BaseEndpoint = aws.String(c.S3Endpoint)
 			o.UsePathStyle = true
