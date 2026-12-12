@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,4 +33,16 @@ func TestNormalize(t *testing.T) {
 		`$.c: Kotlin 에만 있음 ("x")`,
 		`$.d: Go 에만 있음 (null)`,
 	}, Diff(map[string]any{"a": 1.0, "b": []any{"x"}, "c": "x"}, map[string]any{"a": 2.0, "b": []any{"x", "y"}, "d": nil}))
+}
+
+func TestPresignedURL(t *testing.T) {
+	n := NewNormalizer(nil)
+	n.replace = map[string]string{"http://127.0.0.1:1234": "<fake-s3>"}
+	java := "http://127.0.0.1:1234/b/k.sql.gz?response-content-disposition=attachment%3B%20filename%3D%22k.sql.gz%22&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261212T010203Z&X-Amz-SignedHeaders=host&X-Amz-Credential=c%2F20261212%2Fap-northeast-2%2Fs3%2Faws4_request&X-Amz-Expires=600&X-Amz-Signature=abc"
+	golang := "http://127.0.0.1:1234/b/k.sql.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=c%2F20261212%2Fap-northeast-2%2Fs3%2Faws4_request&X-Amz-Date=20261212T010204Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&response-content-disposition=attachment%3B%20filename%3D%22k.sql.gz%22&x-id=GetObject&X-Amz-Signature=def"
+	assert.Equal(t, n.String(java), n.String(golang))
+	assert.Equal(t, `<fake-s3>/b/k.sql.gz?<presigned X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=600&X-Amz-SignedHeaders=host&response-content-disposition=attachment; filename="k.sql.gz">`, n.String(java))
+	assert.Equal(t, "<agent-key>", n.String("hk_"+strings.Repeat("a", 43)))
+	assert.Equal(t, "<export-id>", n.String("20261110T000000Z-0a1b2c3d"))
+	assert.Equal(t, "20261110T000000Z-0a1b2c3", n.String("20261110T000000Z-0a1b2c3"), "배포 id(7자리)는 그대로")
 }

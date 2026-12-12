@@ -28,10 +28,12 @@ type Target struct {
 	// OCI 는 이 서버만 쓰는 가짜 OCI identity domain, Cipher 는 두 서버와 같은 자격 정보 암호 키다 (DB 에 OKE 클러스터를 바로 넣을 때).
 	OCI *testsupport.FakeOCIDomain
 	// AWS 는 이 서버만 쓰는 가짜 STS·EKS 다.
-	AWS    *testsupport.FakeAWS
-	Cipher *cluster.Cipher
-	Tokens map[string]string // 회원 이름 → access token
-	Vars   map[string]string // 앞 단계 응답에서 꺼낸 값
+	AWS *testsupport.FakeAWS
+	// Hosting 은 이 서버만 쓰는 가짜 호스팅 상태 버킷(S3)·명령 큐(SQS)다.
+	Hosting *testsupport.FakeHostingAWS
+	Cipher  *cluster.Cipher
+	Tokens  map[string]string // 회원 이름 → access token
+	Vars    map[string]string // 앞 단계 응답에서 꺼낸 값
 	// Replace 는 서버마다 다른 글자를 같은 이름으로 바꾼다 (가짜 GitHub 주소 등)
 	Replace map[string]string
 
@@ -43,10 +45,12 @@ type Step struct {
 	Name   string
 	As     string // 회원 이름. "agent" 면 내부 토큰만, "agent:<회원>" 이면 내부 토큰과 그 회원 토큰. 비면 인증 없이
 	Method string
-	Path   string            // {{var}} 를 Vars 로 채운다
-	Body   string            // 같음
-	Save   map[string]string // var → 응답 JSON 경로 (a.b.0.c)
-	Hook   func(ctx context.Context, t *Target) error
+	Path   string // {{var}} 를 Vars 로 채운다
+	Body   string // 같음
+	// Form 이면 Body 를 폼(application/x-www-form-urlencoded)으로 보낸다 (에이전트의 curl).
+	Form bool
+	Save map[string]string // var → 응답 JSON 경로 (a.b.0.c)
+	Hook func(ctx context.Context, t *Target) error
 	// Inspect 가 있으면 요청 대신 그 값을 응답 본문으로 보고 비교한다 (가짜 모델이 받은 요청 등).
 	Inspect func(t *Target) any
 	// Digits 면 본문 글자의 숫자를 # 로 바꾼 뒤 비교한다 (진짜 클러스터 지표처럼 몇 초 차이로 값이 바뀌는 것).
@@ -121,8 +125,16 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 	}
 	if s.Body != "" {
 		req.Header.Set("Content-Type", "application/json")
+		if s.Form {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
 	}
 	user := s.As
+	// "key:<변수>" 는 앞 단계에서 받은 호스팅 에이전트 키(hk_…)로 부른다
+	if v, ok := strings.CutPrefix(user, "key:"); ok {
+		req.Header.Set("Authorization", "Bearer "+t.Vars[v])
+		user = ""
+	}
 	if rest, ok := strings.CutPrefix(user, "agent"); ok {
 		req.Header.Set("X-Kukie-Internal-Token", InternalToken)
 		user = strings.TrimPrefix(rest, ":")
@@ -160,11 +172,20 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 		}
 	}
 	for name, path := range s.Save {
+		// "~bearer" 는 글 응답 "Authorization: Bearer <값>" 의 값이다 (에이전트 키 받기)
+		if text, ok := decoded.(string); ok && path == "~bearer" {
+			if m := bearerLine.FindStringSubmatch(text); m != nil {
+				t.Vars[name] = m[1]
+			}
+			continue
+		}
 		if v, ok := lookup(decoded, path); ok {
 			t.Vars[name] = fmt.Sprint(v)
 			// 클라우드 셸 연결 코드는 서버마다 다른 난수다. 이 응답부터 그 변수 이름으로 바꿔 비교한다
 			// AWS 연결의 ExternalId 도 서버마다 다른 난수다
-			if installCode.MatchString(t.Vars[name]) || externalID.MatchString(t.Vars[name]) {
+			// 호스팅 에이전트 로그인 코드·pollToken 과 에이전트 배포 id 도 서버마다 다른 난수다
+			if installCode.MatchString(t.Vars[name]) || externalID.MatchString(t.Vars[name]) || loginCode.MatchString(t.Vars[name]) ||
+				pollToken.MatchString(t.Vars[name]) || deployID.MatchString(t.Vars[name]) {
 				t.Replace[t.Vars[name]] = "<" + name + ">"
 			}
 		}
@@ -250,6 +271,14 @@ var installCode = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // externalID 는 AWS 연결의 ExternalId(kukie-<16자리 16진수>) 모양이다.
 var externalID = regexp.MustCompile(`^kukie-[0-9a-f]{16}$`)
+
+// 호스팅 에이전트 로그인 코드(ABCD-EFGH), pollToken, 에이전트 배포 id(40자리 16진수) 모양이다.
+var (
+	loginCode  = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$`)
+	pollToken  = regexp.MustCompile(`^pt_[A-Za-z0-9_-]{43}$`)
+	deployID   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	bearerLine = regexp.MustCompile(`Authorization: Bearer (\S+)`)
+)
 
 var digits = regexp.MustCompile(`\d+(\.\d+)?`)
 

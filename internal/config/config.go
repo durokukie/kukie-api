@@ -37,6 +37,7 @@ type Config struct {
 	Cluster   Cluster
 	Internal  Internal
 	GitHubApp GitHubApp
+	Hosting   Hosting
 
 	// AI 는 보고서 정리에 쓴다. 키가 다 없으면 보고서는 AI 없는 기본형이다.
 	AI AI
@@ -175,6 +176,26 @@ type AWSConnection struct {
 	// AWS SDK 가 읽는 표준 변수와 같아 Kotlin 서버도 같은 값으로 가짜 AWS 를 부른다 (시험·비교용). 비면 진짜 AWS 다.
 	STSEndpoint, EKSEndpoint, EC2Endpoint string
 }
+
+// Hosting 은 호스팅 배포기가 상태 파일을 적는 S3 버킷과 명령을 꺼내 가는 SQS 큐다 (Kotlin HostingProperties, hosting.*).
+// 버킷과 큐가 둘 다 있어야 켜진다. 꺼져 있으면 호스팅 경로는 503 HOSTING_DISABLED 다.
+type Hosting struct {
+	StateBucket      string // HOSTING_STATE_BUCKET
+	CommandsQueueURL string // HOSTING_COMMANDS_QUEUE_URL
+	// GitHubApp 은 호스팅용 GitHub App 의 slug 다 (HOSTING_GITHUBAPP, Kotlin hosting.github-app). 켠 서버에서는 꼭 있어야 한다.
+	GitHubApp string
+	// AgentPollWait 은 에이전트의 토큰 요청을 붙잡는 최대 시간이다 (HOSTING_AGENTPOLLWAIT, 기본 25s).
+	AgentPollWait time.Duration
+	// AgentDeployWait 은 에이전트의 배포 결과 요청을 붙잡는 최대 시간이다 (HOSTING_AGENTDEPLOYWAIT, 기본 40s).
+	AgentDeployWait time.Duration
+	// AnalysisModel·AnalysisEffort 는 배포 실패 AI 분석의 OpenAI 모델이다 (HOSTING_ANALYSISMODEL 기본 gpt-6-luna, HOSTING_ANALYSISEFFORT 기본 medium).
+	AnalysisModel, AnalysisEffort string
+	// S3Endpoint·SQSEndpoint 는 AWS 를 부를 주소를 바꾼다 (AWS_ENDPOINT_URL_S3·_SQS, 없으면 AWS_ENDPOINT_URL). 시험·비교용.
+	S3Endpoint, SQSEndpoint string
+}
+
+// Enabled 는 Kotlin HostingProperties.enabled 다.
+func (h Hosting) Enabled() bool { return h.StateBucket != "" && h.CommandsQueueURL != "" }
 
 // Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
 type Features struct {
@@ -344,9 +365,25 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("KUKIE_GATEWAY_INTERNAL_TOKEN 은 공백이 아니어야 하고 KUKIE_INTERNAL_TOKEN 과 달라야 합니다"))
 	}
 
+	cfg.Hosting = Hosting{StateBucket: env("HOSTING_STATE_BUCKET", ""), CommandsQueueURL: env("HOSTING_COMMANDS_QUEUE_URL", ""),
+		// Kotlin 오류 문구는 HOSTING_GITHUB_APP 이라 그 이름도 받는다
+		GitHubApp:     env("HOSTING_GITHUBAPP", env("HOSTING_GITHUB_APP", "")),
+		AnalysisModel: env("HOSTING_ANALYSISMODEL", "gpt-6-luna"), AnalysisEffort: env("HOSTING_ANALYSISEFFORT", "medium"),
+		S3Endpoint: env("AWS_ENDPOINT_URL_S3", awsEndpoint), SQSEndpoint: env("AWS_ENDPOINT_URL_SQS", awsEndpoint)}
+	if cfg.Hosting.AgentPollWait, err = springDuration(env("HOSTING_AGENTPOLLWAIT", "25s")); err != nil {
+		errs = append(errs, fmt.Errorf("HOSTING_AGENTPOLLWAIT: %w", err))
+	}
+	if cfg.Hosting.AgentDeployWait, err = springDuration(env("HOSTING_AGENTDEPLOYWAIT", "40s")); err != nil {
+		errs = append(errs, fmt.Errorf("HOSTING_AGENTDEPLOYWAIT: %w", err))
+	}
+	// 다른 환경의 App 을 설치하게 하면 push 가 그 환경의 배포기로 간다 (Kotlin 은 서버가 뜨지 않는다)
+	if cfg.Hosting.Enabled() && cfg.Hosting.GitHubApp == "" {
+		errs = append(errs, errors.New("HOSTING_GITHUB_APP must be set when hosting is enabled"))
+	}
+
 	cfg.Features = Features{
 		Serving: env("KUKIE_GATEWAY_INTERNAL_TOKEN", "") != "",
-		Hosting: env("HOSTING_STATE_BUCKET", "") != "" && env("HOSTING_COMMANDS_QUEUE_URL", "") != "",
+		Hosting: cfg.Hosting.Enabled(),
 	}
 
 	// errors.Join 은 여러 오류를 하나로 묶는다. 잘못된 값을 한 번에 다 보여 주려는 것이다.

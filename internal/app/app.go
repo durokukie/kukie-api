@@ -22,6 +22,7 @@ import (
 	"github.com/durokukie/kukie-api/internal/cluster"
 	"github.com/durokukie/kukie-api/internal/config"
 	"github.com/durokukie/kukie-api/internal/gitops"
+	"github.com/durokukie/kukie-api/internal/hosting"
 	"github.com/durokukie/kukie-api/internal/httpapi"
 	"github.com/durokukie/kukie-api/internal/inbox"
 	"github.com/durokukie/kukie-api/internal/llm"
@@ -48,6 +49,8 @@ type App struct {
 	OCI *cluster.OCIGateway
 	// EKS 는 고객 AWS 역할로 EKS 를 다루는 부품이다 (시험에서 기다리는 간격을 줄인다).
 	EKS *cluster.EKSTokens
+	// Hosting 은 호스팅 일이다 (시험에서 GitHub 주소·기다리는 간격을 바꾼다).
+	Hosting *hosting.Service
 	// Reports 는 보고서 본문을 뒤에서 만든다. ReportScheduler 는 매분 주간 보고서·멈춘 보고서를 본다 (main 이 띄운다).
 	Reports         *report.Generator
 	ReportScheduler *report.Scheduler
@@ -80,12 +83,22 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			return nil, fmt.Errorf("CLUSTER_OCI_SIGNINGCERTIFICATE: %w", err)
 		}
 	}
+	// 호스팅: 배포기의 S3 상태 버킷을 읽고 SQS 명령 큐에 넣는다. 꺼져 있어도 부품은 만든다(호출 전에 503 으로 막는다)
+	hc := cfg.Hosting
+	hostingAWS, err := hosting.NewAWS(context.Background(), hosting.AWSConfig{Region: cfg.Cluster.AWSRegion, Bucket: hc.StateBucket, QueueURL: hc.CommandsQueueURL,
+		S3Endpoint: hc.S3Endpoint, SQSEndpoint: hc.SQSEndpoint}, logger)
+	if err != nil {
+		return nil, fmt.Errorf("호스팅 AWS: %w", err)
+	}
+	hostingSvc := hosting.NewService(hosting.Deps{DB: pool, Redis: rdb.Client, State: hostingAWS, Uploads: hostingAWS, Queue: hostingAWS, Logger: logger},
+		hosting.Settings{Enabled: hc.Enabled(), GitHubApp: hc.GitHubApp, AgentPollWait: hc.AgentPollWait, AgentDeployWait: hc.AgentDeployWait,
+			WebAppURL: cfg.WebAppURL, GitHubClientID: cfg.Auth.GitHubClientID, GitHubClientSecret: cfg.Auth.GitHubClientSecret})
 	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	cookies := auth.NewCookies(cfg.Auth.CookieSecure, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)
 	sessions := auth.NewSessionStore(rdb.Client, cfg.Auth.RefreshTTL)
 	github := auth.NewGitHub(cfg.Auth.GitHubClientID, cfg.Auth.GitHubClientSecret)
 	google := auth.NewGoogle(cfg.Auth.GoogleClientID, cfg.Auth.GoogleClientSecret)
-	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger))
+	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger)).WithAgentKeys(hostingSvc.Keys())
 	// 메일: Kotlin 처럼 AWS SES 로 보낸다. 자격 증명은 SDK 기본 순서(IRSA·환경 변수)로 찾고, 없으면 보낼 때 실패한다
 	var mailer mail.Sender = mail.Log{Logger: logger}
 	if cfg.MailSender == "ses" {
@@ -149,6 +162,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	gitopsSvc := gitops.NewService(pool, rdb.Client, githubApp, gitops.Config{JWTSecret: cfg.Auth.JWTSecret, Slug: cfg.GitHubApp.Slug,
 		GitHubWebURL: cfg.GitHubApp.WebURL, WebAppURL: cfg.WebAppURL}, logger)
 
+	withdrawal := user.NewWithdrawal(pool, sessions)
+	withdrawal.AfterCommit = hostingSvc.Withdrawn
+
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
 	e, api := httpapi.New(httpapi.Deps{
 		Logger:  logger,
@@ -157,7 +173,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 		Modules: []httpapi.Module{
 			auth.NewHandler(authSvc, cookies, authn),
 			user.NewHandler(pool, cfg.Features, authn, user.NewAccounts(pool, codes, mailer), authSvc).
-				WithWithdrawal(user.NewWithdrawal(pool, sessions), cookies),
+				WithWithdrawal(withdrawal, cookies),
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,
@@ -176,8 +192,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			gitops.NewHandler(gitopsSvc, authn, team.NewGuard(pool)),
 			gitops.NewReposHandler(gitopsSvc, authn, internal),
 			report.NewHandler(report.NewService(pool, rdb.Client, reports), authn),
+			hosting.NewHandler(hostingSvc, authn),
 		},
 	})
-	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer, OCI: ociGateway, EKS: eksTokens,
+	return &App{Echo: e, API: api, Health: health, GitHub: github, Google: google, OIDC: issuer, OCI: ociGateway, EKS: eksTokens, Hosting: hostingSvc,
 		Reports: reports, ReportScheduler: report.NewScheduler(pool, reports, logger)}, nil
 }

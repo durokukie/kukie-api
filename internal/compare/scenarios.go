@@ -537,6 +537,9 @@ func Scenario() []Step {
 		Step{Name: "LLM 설정 토큰 없음", Method: "GET", Path: "/internal/llm-model"},
 	)
 
+	// 호스팅 (hosting.go)
+	add(HostingScenario()...)
+
 	// 탈퇴. 뒤 단계(진짜 Prometheus)는 admin 만 쓰므로 carol 을 탈퇴시킨다
 	add(
 		Step{Name: "탈퇴: 로그인 안 함", Method: "DELETE", Path: "/users/me"},
@@ -548,6 +551,7 @@ func Scenario() []Step {
 			Want: []any{"탈퇴한 사용자", true, true, true, true, true, int64(0)}},
 		Step{Name: "탈퇴한 회원 /users/me", As: "carol", Method: "GET", Path: "/users/me"},
 	)
+	add(HostingWithdrawalSteps()...)
 	return s
 }
 
