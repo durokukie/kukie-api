@@ -23,7 +23,7 @@ type Module interface {
 //	chat          /conversations, /internal/conversations, /internal/runs       6      옮김
 //	actionplan    /action-plans, /internal/plans …                             6      옮김
 //	report        /reports                                                      6
-//	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6
+//	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6      GitHub App 설치 옮김. manifest-repos 아직
 //	hosting       /hosting                                                      6
 //	serving       /clusters/{clusterId}/gpu, /internal/serving-gateway          6
 //	modelcatalog  /gpu/model-candidates, …/gpu/model-favorites                  6

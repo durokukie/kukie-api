@@ -587,6 +587,57 @@ components:
         - invitations
         - notifications
       type: object
+    InstallLink:
+      additionalProperties: false
+      properties:
+        expiresAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        installUrl:
+          type: string
+      required:
+        - installUrl
+        - expiresAt
+      type: object
+    InstallationResponse:
+      additionalProperties: false
+      properties:
+        account:
+          type: string
+        accountType:
+          type: string
+        installationId:
+          format: int64
+          type: integer
+        installedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        repositories:
+          description: 설치가 볼 수 있는 레포 (소문자 owner/repo)
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        repositorySelection:
+          description: all(계정의 모든 레포) 또는 selected(고른 레포만)
+          type: string
+        suspended:
+          type: boolean
+      required:
+        - installationId
+        - account
+        - accountType
+        - repositorySelection
+        - repositories
+        - suspended
+        - installedAt
+      type: object
     InterruptRunsResponse:
       additionalProperties: false
       properties:
@@ -1178,6 +1229,32 @@ components:
       required:
         - run
         - created
+      type: object
+    StatusResponse:
+      additionalProperties: false
+      properties:
+        installations:
+          items:
+            $ref: "#/components/schemas/InstallationResponse"
+          type:
+            - array
+            - "null"
+        requestedAt:
+          description: 조직 관리자 승인을 기다리기 시작한 때. 기다리는 요청이 없으면 null
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        status:
+          description: 설치가 있으면 INSTALLED, 조직 관리자 승인을 기다리면 PENDING
+          enum:
+            - INSTALLED
+            - PENDING
+            - NONE
+          type: string
+      required:
+        - status
+        - requestedAt
+        - installations
       type: object
     SummaryResponse:
       additionalProperties: false
@@ -2495,6 +2572,48 @@ paths:
       summary: 작업 기록 Markdown 파일 내려받기
       tags:
         - conversation
+  /github-app/setup:
+    get:
+      operationId: github-app-setup
+      parameters:
+        - explode: false
+          in: query
+          name: installation_id
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: setup_action
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: state
+          schema:
+            type: string
+        - description: 설치 때 사용자 인증(OAuth)을 켰으면 GitHub 이 붙인다
+          explode: false
+          in: query
+          name: code
+          schema:
+            description: 설치 때 사용자 인증(OAuth)을 켰으면 GitHub 이 붙인다
+            type: string
+      responses:
+        "302":
+          description: Found
+          headers:
+            Location:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: GitHub App Setup URL. 설치 뒤 GitHub 이 브라우저를 보낸다. 늘 웹 앱(/github-app/setup?result=…)으로 302
+      tags:
+        - gitops
   /inbox:
     get:
       operationId: get-inbox
@@ -3474,6 +3593,93 @@ paths:
       summary: 팀 이름 바꾸기 (관리자)
       tags:
         - team
+  /teams/{teamId}/github-app:
+    get:
+      operationId: get-github-app-status
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 팀의 GitHub App 설치 상태
+      tags:
+        - gitops
+  /teams/{teamId}/github-app/installations:
+    post:
+      operationId: start-github-install
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstallLink"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: GitHub App 설치 링크 (팀 관리자)
+      tags:
+        - gitops
+  /teams/{teamId}/github-app/refresh:
+    post:
+      operationId: refresh-github-app
+      parameters:
+        - in: path
+          name: teamId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 묶인 설치를 GitHub 에서 다시 읽기 (팀 관리자)
+      tags:
+        - gitops
   /teams/{teamId}/invitations:
     get:
       operationId: get-team-invitations
