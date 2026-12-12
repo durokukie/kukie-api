@@ -33,6 +33,9 @@ func sql(query string, args ...any) func(context.Context, *Target) error {
 	}
 }
 
+// promKubeconfig 는 가짜 Kubernetes API 를 CA 로 확인하고 토큰으로 붙는 kubeconfig 다 ({{kubeServer}} 등은 실행 때 채운다).
+const promKubeconfig = `apiVersion: v1\nkind: Config\nclusters:\n- name: p\n  cluster:\n    server: {{kubeServer}}\n    certificate-authority-data: {{kubeCA}}\ncontexts:\n- name: prom\n  context:\n    cluster: p\n    user: u\n    namespace: web\ncurrent-context: prom\nusers:\n- name: u\n  user:\n    token: {{kubeToken}}\n`
+
 const kubeconfig = `apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster:\n    server: https://127.0.0.1:6443\n    insecure-skip-tls-verify: true\ncontexts:\n- name: dev\n  context:\n    cluster: c\n    user: u\n    namespace: web\ncurrent-context: dev\nusers:\n- name: u\n  user:\n    token: abc\n`
 
 const planPayload = `{"created_at":"2026-10-14T09:00:00.123456+00:00","args":{"kind":"deployment","name":"web","replicas":3},"skill":"실습","target":{"context":"prod","namespace":"web","resources":[{"kind":"deployment","name":"web"}]},"command":["kubectl","scale","deployment/web","--replicas=3","-n","web"],"intent":"web 디플로이먼트를 3개로 늘린다","expected_effects":["파드가 3개가 된다"],"side_effects":["잠깐 부하가 늘 수 있다"]}`
@@ -203,6 +206,11 @@ func Scenario() []Step {
 		Step{Name: "남의 개인 보고서 404", As: "admin", Method: "GET", Path: "/reports/{{private}}"},
 		Step{Name: "개인 보고서 (본문)", As: "bob", Method: "GET", Path: "/reports/{{private}}"},
 		Step{Name: "보고서 지우기", As: "admin", Method: "DELETE", Path: "/reports/{{weekly}}"},
+		// Prometheus 가 있는 클러스터: 두 서버가 같은 가짜 Kubernetes API(TLS, CA 확인)를 서비스 프록시로 읽는다
+		Step{Name: "Prometheus 클러스터 등록", As: "admin", Method: "POST", Path: "/clusters", Body: `{"teamId":"{{team}}","name":"prom","kubeconfig":"` + promKubeconfig + `"}`, Save: map[string]string{"prom": "id"}},
+		Step{Name: "지표 주간 보고서 만들기", As: "admin", Method: "POST", Path: "/clusters/{{prom}}/weekly-reports?tz=Asia/Seoul", Save: map[string]string{"promWeekly": "id"}},
+		Step{Name: "지표 주간 보고서 기다리기", Hook: waitReady("promWeekly", "admin")},
+		Step{Name: "지표 주간 보고서 (본문)", As: "admin", Method: "GET", Path: "/reports/{{promWeekly}}"},
 	)
 
 	// GitOps

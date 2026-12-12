@@ -89,7 +89,7 @@ type MetricsReader interface {
 	Read(ctx context.Context, c store.TblCluster, from, to time.Time) MetricsResult
 }
 
-// NoMetrics 는 늘 "읽지 못함"이다. 고객 클러스터 API 를 부르는 기능(ClusterApi)을 아직 옮기지 않았다.
+// NoMetrics 는 늘 "읽지 못함"이다 (시험용). 서버는 PrometheusReader 를 쓴다.
 type NoMetrics struct{}
 
 // Read 는 늘 Unreadable 이다.
