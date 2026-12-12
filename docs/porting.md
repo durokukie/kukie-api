@@ -30,7 +30,7 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 | 보고서 | `/conversations/{id}/reports`, `/clusters/{id}/weekly-reports`, `/reports/**`, 매분 스케줄러 | #23 | ✅ (`ReportIntegrationTest` 13, `ReportMarkdownTest` 11, `WeeklyReportSchedulerTest` 4, `ReportTest`) | ✅ (보고서 본문까지, [4회차](compare.md#4회차--2026-12-12-pr-23-보고서)) | ❌ |
 | 보고서의 AI 정리 | 오픈소스 모델 → Claude(키 있으면) 또는 OpenAI, 프롬프트·답 스키마, 비밀 가리기 | #24 | ✅ (`ReportOutlinePromptTest`, `ClaudeReportOutlineClientTest`, `OpenAiReportOutlineClientTest`, `FallbackReportOutlineClientTest`, `HostingSecretMaskTest` + 오픈소스 모델 클라이언트·Redis 설정 시험) | ✅ (가짜 오픈소스 모델이 받은 요청과 그 답으로 만든 보고서, [5회차](compare.md#5회차--2026-12-12-pr-24-보고서-ai-정리)) | ❌ (실제 Claude·OpenAI·vLLM 으로 안 해 봄) |
 | 고객 클러스터 API (kubeconfig 클러스터) | `ClusterApi`: 주소 다시 확인, TLS 검증 끈 클러스터 거절, CA 확인, 토큰·클라이언트 인증서, 리다이렉트 안 따라감, 답 1MiB | #25 | ✅ (Kotlin 에 단독 시험이 없어 진짜 TLS 가짜 서버로 새로 씀: CA·mTLS·리다이렉트·크기·거절 경우) | ✅ (아래 보고서 지표로) | ❌ |
-| 보고서의 운영 지표 | Prometheus 서비스 찾기(권한 없으면 `monitoring`·등록 namespace), 서비스 프록시 쿼리 10개, 60초 예산 | #25 | ✅ (`PrometheusClusterMetricsReaderTest` 3 + 이름 모양 검사) | ✅ (가짜 Kubernetes API 로 지표 든 주간 보고서 본문) | ❌ (실제 kube-prometheus-stack 으로 안 해 봄) |
+| 보고서의 운영 지표 | Prometheus 서비스 찾기(권한 없으면 `monitoring`·등록 namespace), 서비스 프록시 쿼리 10개, 60초 예산 | #25 | ✅ (`PrometheusClusterMetricsReaderTest` 3 + 이름 모양 검사) | ✅ (가짜 Kubernetes API 로 지표 든 주간 보고서 본문, [6회차](compare.md#6회차--2026-12-12-pr-25-고객-클러스터-apiprometheus-지표)) | ❌ (실제 kube-prometheus-stack 으로 안 해 봄) |
 | GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
 ## 아직 옮기지 않은 것

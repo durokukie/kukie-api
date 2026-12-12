@@ -113,6 +113,13 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 6회차 — 2026-12-12, PR #25 (고객 클러스터 API·Prometheus 지표)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48944414568). **153 단계 중 152 같음, 알고 받아들인 차이 1, 다름 0.** (첫 시도는 Kotlin 빌드가 Maven Central 429 로 멈춰 다시 돌렸다.)
+
+- 두 서버가 가짜 Kubernetes API(TLS)를 CA·토큰이 든 kubeconfig 로 등록하고, 서비스 프록시로 Prometheus 를 읽어 지표가 든 주간 보고서를 만들었다. 본문(노드 수, 노드 Ready·API 서버·워크로드 가용률, CPU·메모리 평균·최고, 재시작 많은 파드)이 같았다.
+- 두 서버 로그의 "운영 지표를 읽지 못했습니다" 경고는 각각 하나뿐이고, TLS 검증을 끈 `dev` 클러스터의 주간 보고서 것이다 (Kotlin 과 같은 까닭으로 거절). Prometheus 클러스터는 둘 다 읽었다.
+
 ### 5회차 — 2026-12-12, PR #24 (보고서 AI 정리)
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48943009974). **150 단계 중 149 같음, 알고 받아들인 차이 1, 다름 0.**
