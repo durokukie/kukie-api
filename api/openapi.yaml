@@ -966,6 +966,64 @@ components:
         - login
         - type
       type: object
+    HostingAgentDeployResponse:
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+        deployId:
+          description: 이 배포의 id. 시작·결과 대기에 쓴다
+          type: string
+        existing:
+          description: 같은 이름의 업로드 앱이 이미 있다. 덮어쓸지 먼저 묻는다
+          type: boolean
+        lastDeployedAt:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        upload:
+          $ref: "#/components/schemas/HostingAgentUploadResponse"
+      required:
+        - deployId
+        - app
+        - existing
+        - lastDeployedAt
+        - upload
+      type: object
+    HostingAgentDeployStatusResponse:
+      additionalProperties: false
+      properties:
+        build:
+          $ref: "#/components/schemas/HostingBuild"
+        done:
+          type: boolean
+        elapsed:
+          format: int64
+          type: integer
+        failure:
+          $ref: "#/components/schemas/HostingFailure"
+          description: failure.code 는 배포기의 실패 코드와 거절 이유, 그리고 stuck(오래 움직이지 않음)
+        hint:
+          description: 사용자에게 그대로 전해도 되는 한국어 안내
+          type: string
+        logTail:
+          description: 빌드 로그 끝 8000자
+          type: string
+        next:
+          description: "성공한 업로드 앱에만: 레포 연결 안내 한 줄"
+          type: string
+        status:
+          description: queued, building, deploying, retrying, succeeded, failed
+          type: string
+        url:
+          type: string
+      required:
+        - done
+        - status
+        - elapsed
+      type: object
     HostingAgentKeyResponse:
       additionalProperties: false
       properties:
@@ -1030,6 +1088,52 @@ components:
         - loginUrl
         - pollToken
         - expiresIn
+      type: object
+    HostingAgentUploadResponse:
+      additionalProperties: false
+      properties:
+        contentType:
+          type: string
+        expiresIn:
+          format: int64
+          type: integer
+        url:
+          description: PUT 으로 올린다. 크기가 bytes 와 다르면 S3 가 거부한다
+          type: string
+      required:
+        - url
+        - contentType
+        - expiresIn
+      type: object
+    HostingAppDetailResponse:
+      additionalProperties: false
+      properties:
+        analysisEnabled:
+          description: 이 서버에서 실패 원인 AI 분석을 쓸 수 있는지
+          type: boolean
+        app:
+          $ref: "#/components/schemas/HostingAppResponse"
+        deployments:
+          description: 최신순, 20건까지. 30일이 지난 배포는 없다
+          items:
+            $ref: "#/components/schemas/HostingDeployment"
+          type:
+            - array
+            - "null"
+        runtime:
+          $ref: "#/components/schemas/HostingRuntimeResponse"
+          description: 앱이 지금 실행 중인지, 잠들었는지, 거듭 죽는지. 배포기가 아직 보지 않았으면 null
+        startRetries:
+          additionalProperties:
+            $ref: "#/components/schemas/HostingStartRetry"
+          description: 시작하지 못한 배포의 id 마다 서버가 한 일
+          type: object
+      required:
+        - app
+        - runtime
+        - deployments
+        - analysisEnabled
+        - startRetries
       type: object
     HostingAppRecordResponse:
       additionalProperties: false
@@ -1162,7 +1266,9 @@ components:
         versions:
           additionalProperties:
             type: string
-          type: object
+          type:
+            - object
+            - "null"
       required:
         - method
         - providers
@@ -1387,6 +1493,26 @@ components:
         - code
         - message
       type: object
+    HostingFailureAnalysisResponse:
+      additionalProperties: false
+      properties:
+        cached:
+          description: 같은 배포를 전에 분석한 결과를 다시 준 것이다. 하루 횟수를 쓰지 않는다
+          type: boolean
+        cause:
+          type: string
+        fixes:
+          description: 고칠 방법. 비어 있을 수 있다
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - cause
+        - fixes
+        - cached
+      type: object
     HostingHistoryResponse:
       additionalProperties: false
       properties:
@@ -1547,6 +1673,38 @@ components:
           type: string
       required:
         - type
+      type: object
+    HostingStartRetry:
+      additionalProperties: false
+      properties:
+        at:
+          description: UTC (Kotlin Instant)
+          examples:
+            - "2026-11-04T12:49:19.153Z"
+          format: date-time
+          type: string
+        commandId:
+          type:
+            - string
+            - "null"
+        reason:
+          description: AI 가 그 명령을 고른 까닭이나 다시 배포하지 않은 까닭
+          type:
+            - string
+            - "null"
+        start:
+          type:
+            - string
+            - "null"
+        status:
+          description: analyzing, sent, skipped
+          type: string
+      required:
+        - status
+        - at
+        - start
+        - reason
+        - commandId
       type: object
     HostingSuspensionResponse:
       additionalProperties: false
@@ -5430,6 +5588,115 @@ paths:
       summary: 에이전트 끊기 (남의 키여도 204)
       tags:
         - hosting
+  /hosting/agent/deploys:
+    post:
+      operationId: create-hosting-agent-deploy
+      parameters:
+        - description: 앱 이름. 영소문자로 시작, 영소문자·숫자·하이픈, 30자 이하 (폼 본문으로 보낸다)
+          explode: false
+          in: query
+          name: name
+          schema:
+            description: 앱 이름. 영소문자로 시작, 영소문자·숫자·하이픈, 30자 이하 (폼 본문으로 보낸다)
+            type: string
+        - description: 올릴 .tar.gz 의 크기(바이트). 50MB 까지
+          explode: false
+          in: query
+          name: bytes
+          schema:
+            description: 올릴 .tar.gz 의 크기(바이트). 50MB 까지
+            type: string
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAgentDeployResponse"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: "폴더를 올릴 주소 받기 (폼: name, bytes). 에이전트 키로 부른다"
+      tags:
+        - hosting-agent
+  /hosting/agent/deploys/{deployId}/start:
+    post:
+      operationId: start-hosting-agent-deploy
+      parameters:
+        - description: 만들기가 준 deployId
+          in: path
+          name: deployId
+          required: true
+          schema:
+            description: 만들기가 준 deployId
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingCommandResponse"
+          description: Accepted
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 올라온 폴더로 배포 시작 (겹쳐 불러도 명령은 하나)
+      tags:
+        - hosting-agent
+  /hosting/agent/deploys/{deployId}/wait:
+    get:
+      operationId: wait-hosting-agent-deploy
+      parameters:
+        - in: path
+          name: deployId
+          required: true
+          schema:
+            type: string
+        - description: 기다릴 초 (0~40). 없으면 40
+          explode: false
+          in: query
+          name: timeout
+          schema:
+            description: 기다릴 초 (0~40). 없으면 40
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAgentDeployStatusResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 배포 결과 기다리기 (timeout 초, 최대 40초). done 이 true 가 될 때까지 다시 부른다
+      tags:
+        - hosting-agent
   /hosting/agent/login:
     post:
       operationId: start-hosting-agent-login
@@ -5656,6 +5923,35 @@ paths:
       summary: 앱 지우기 (배포기에 delete 명령)
       tags:
         - hosting
+    get:
+      operationId: get-hosting-app
+      parameters:
+        - description: 앱 이름
+          in: path
+          name: app
+          required: true
+          schema:
+            description: 앱 이름
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingAppDetailResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 앱 상세 (배포 20건·실행 상태·시작 명령 재시도). 마지막 배포가 시작하지 못했으면 재시도를 시작한다
+      tags:
+        - hosting
   /hosting/apps/{app}/connect:
     post:
       operationId: connect-hosting-app
@@ -5688,6 +5984,41 @@ paths:
         - bearer: []
         - cookie: []
       summary: 업로드 앱에 레포 잇기
+      tags:
+        - hosting
+  /hosting/apps/{app}/deployments/{deploymentId}/analysis:
+    post:
+      operationId: analyze-hosting-failure
+      parameters:
+        - in: path
+          name: app
+          required: true
+          schema:
+            type: string
+        - description: 배포 id (yyyyMMdd'T'HHmmss'Z'-<7자리 hex>)
+          in: path
+          name: deploymentId
+          required: true
+          schema:
+            description: 배포 id (yyyyMMdd'T'HHmmss'Z'-<7자리 hex>)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostingFailureAnalysisResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: 실패한 배포의 원인 AI 분석 (같은 배포는 저장한 답, 하루 10번)
       tags:
         - hosting
   /hosting/apps/{app}/deployments/{deploymentId}/log:

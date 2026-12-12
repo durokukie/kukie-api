@@ -1,7 +1,11 @@
 package hosting
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/durokukie/kukie-api/internal/jsontime"
 )
@@ -50,13 +54,13 @@ type HostingConfig struct {
 
 // HostingBuild 는 커밋이 어떻게 빌드됐는지다 (Kotlin HostingBuild).
 type HostingBuild struct {
-	Method    string            `json:"method"`
-	Providers []string          `json:"providers"`
-	Versions  map[string]string `json:"versions"`
-	Start     *string           `json:"start"`
-	Corrected *string           `json:"corrected"`
-	Retried   *bool             `json:"retried"`
-	Files     []string          `json:"files"`
+	Method    string     `json:"method"`
+	Providers []string   `json:"providers"`
+	Versions  orderedMap `json:"versions"`
+	Start     *string    `json:"start"`
+	Corrected *string    `json:"corrected"`
+	Retried   *bool      `json:"retried"`
+	Files     []string   `json:"files"`
 }
 
 // CorrectionNotice 는 배포기가 시작 명령을 고쳤을 때 에이전트가 사용자에게 전할 안내다 (Kotlin correctionNotice).
@@ -243,4 +247,59 @@ type HostingPastApp struct {
 // kukieJSON 은 kukie.json 에 넣을 {"start": "…"} 다 (Kotlin HostingStartFlow.kukieJson).
 func kukieJSON(start string) string {
 	return `{"start": "` + strings.ReplaceAll(strings.ReplaceAll(start, `\`, `\\`), `"`, `\"`) + `"}`
+}
+
+// orderedMap 은 배포기가 쓴 순서를 지키는 문자열 맵이다 (Jackson 이 읽는 LinkedHashMap). AI 에 보내는 글에 그 순서로 들어간다.
+type orderedMap [][2]string
+
+// UnmarshalJSON 은 객체를 칸 순서대로 읽는다. null 이면 nil.
+func (m *orderedMap) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*m = nil
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	out := orderedMap{}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var v string
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+		out = append(out, [2]string{k.(string), v})
+	}
+	*m = out
+	return nil
+}
+
+// MarshalJSON 은 같은 순서로 쓴다.
+func (m orderedMap) MarshalJSON() ([]byte, error) {
+	if m == nil {
+		return []byte("null"), nil
+	}
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, kv := range m {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		k, _ := json.Marshal(kv[0])
+		v, _ := json.Marshal(kv[1])
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// Schema 는 OpenAPI 에 적을 모양이다.
+func (orderedMap) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: "object", Nullable: true, AdditionalProperties: &huma.Schema{Type: "string"}}
 }

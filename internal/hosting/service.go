@@ -46,9 +46,13 @@ type Service struct {
 	http     *http.Client
 	// GitHubAPI 는 회원의 GitHub 계정을 다시 읽는 주소다 (Kotlin 은 https://api.github.com 고정). 시험에서 가짜로 바꾼다.
 	GitHubAPI string
-	// pollInterval 은 토큰을 기다리며 다시 보는 간격이다 (Kotlin 1초).
-	pollInterval time.Duration
-	now          func() time.Time
+	// pollInterval 은 토큰을 기다리며 다시 보는 간격이다 (Kotlin 1초). checkInterval 은 배포 결과를 다시 보는 간격이다 (3초).
+	pollInterval, checkInterval time.Duration
+	now                         func() time.Time
+	redis                       goredis.Cmdable
+	analyzer                    *Analyzer
+	// async 는 시작 명령 재시도를 뒤에서 돌린다 (Kotlin 가상 스레드 실행기). 시험에서 바꿀 수 있다.
+	async func(func())
 }
 
 // Deps 는 Service 가 쓰는 바깥 부품이다.
@@ -59,6 +63,8 @@ type Deps struct {
 	Uploads UploadStore
 	Queue   CommandQueue
 	Logger  *slog.Logger
+	// Analyzer 는 배포 실패 AI 분석·시작 명령 고르기다.
+	Analyzer *Analyzer
 }
 
 // NewService 를 만든다.
@@ -67,7 +73,8 @@ func NewService(d Deps, s Settings) *Service {
 		apps: NewApps(s.Enabled, d.State, store.New(d.DB), d.Logger), keys: NewKeys(d.DB), logins: loginStore{d.Redis},
 		rate: RateLimit{d.Redis}, cooldown: cooldown{d.Redis}, queue: d.Queue, uploads: d.Uploads, polls: NewLongPolls(),
 		settings: s, logger: d.Logger, http: &http.Client{Timeout: 5 * time.Second}, GitHubAPI: "https://api.github.com",
-		pollInterval: time.Second, now: time.Now,
+		pollInterval: time.Second, checkInterval: checkInterval, now: time.Now, redis: d.Redis, analyzer: d.Analyzer,
+		async: func(f func()) { go f() },
 	}
 }
 

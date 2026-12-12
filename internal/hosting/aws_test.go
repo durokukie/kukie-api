@@ -61,6 +61,8 @@ func TestAWSAgainstFake(t *testing.T) {
 	put, err := a.PresignPut(t.Context(), "uploads/team/a/x.tar.gz", 5, 10*time.Minute)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(put, fake.URL+"/kukie-hosting-state/uploads/team/a/x.tar.gz?"), put)
+	// Kotlin S3HostingUploadStoreTest: 크기와 형식을 서명해 다른 크기의 파일은 S3 가 거부한다
+	assert.Contains(t, put, "X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost", put)
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPut, put, strings.NewReader("hello"))
 	req.Header.Set("Content-Type", uploadContentType)
 	res, err := http.DefaultClient.Do(req)

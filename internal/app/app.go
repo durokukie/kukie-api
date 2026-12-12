@@ -90,7 +90,12 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	if err != nil {
 		return nil, fmt.Errorf("호스팅 AWS: %w", err)
 	}
-	hostingSvc := hosting.NewService(hosting.Deps{DB: pool, Redis: rdb.Client, State: hostingAWS, Uploads: hostingAWS, Queue: hostingAWS, Logger: logger},
+	// 배포 실패 AI 분석: 오픈소스 모델(Redis llm:model 이 먼저)을 먼저, 답이 없으면 OpenAI (Kotlin FallbackHostingFailureAnalyzer)
+	analyzer := hosting.NewAnalyzer(hosting.AnalyzerConfig{OSS: llm.Targets{Redis: rdb.Client, Logger: logger,
+		Config: llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel}},
+		OpenAIAPIKey: cfg.AI.OpenAIAPIKey, Model: hc.AnalysisModel, Effort: hc.AnalysisEffort}, logger)
+	hostingSvc := hosting.NewService(hosting.Deps{DB: pool, Redis: rdb.Client, State: hostingAWS, Uploads: hostingAWS, Queue: hostingAWS, Logger: logger,
+		Analyzer: analyzer},
 		hosting.Settings{Enabled: hc.Enabled(), GitHubApp: hc.GitHubApp, AgentPollWait: hc.AgentPollWait, AgentDeployWait: hc.AgentDeployWait,
 			WebAppURL: cfg.WebAppURL, GitHubClientID: cfg.Auth.GitHubClientID, GitHubClientSecret: cfg.Auth.GitHubClientSecret})
 	tokens := auth.NewTokens(cfg.Auth.JWTSecret, cfg.Auth.AccessTTL, cfg.Auth.RefreshTTL)

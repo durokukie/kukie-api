@@ -57,6 +57,8 @@ type Step struct {
 	Digits bool
 	// Want 가 있으면 두 서버의 본문이 서로 같을 뿐 아니라 이 값과도 같아야 한다 (둘 다 똑같이 실패하는 것을 막는다).
 	Want any
+	// Ignore 는 본문(객체)에서 빼고 비교할 칸이다 (서버마다 따로 재는 경과 초 등).
+	Ignore []string
 	// Known 은 알고 받아들인 차이의 까닭이다. 있으면 달라도 실패로 세지 않는다.
 	Known string
 }
@@ -192,6 +194,11 @@ func (t *Target) Do(ctx context.Context, s Step) (Response, error) {
 	}
 	if location := res.Header.Get("Location"); location != "" {
 		t.Vars["location"] = location
+	}
+	if m, ok := decoded.(map[string]any); ok {
+		for _, k := range s.Ignore {
+			delete(m, k)
+		}
 	}
 	out.Body = t.norm.Value(decoded)
 	if s.Digits {
