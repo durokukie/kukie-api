@@ -1419,6 +1419,138 @@ components:
         - namespace
         - pending
       type: object
+    SetupAddon:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        status:
+          type:
+            - string
+            - "null"
+        version:
+          type:
+            - string
+            - "null"
+      required:
+        - name
+        - version
+        - status
+      type: object
+    SetupNodegroup:
+      additionalProperties: false
+      properties:
+        capacityType:
+          type:
+            - string
+            - "null"
+        desired:
+          format: int32
+          type:
+            - integer
+            - "null"
+        instanceTypes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        max:
+          format: int32
+          type:
+            - integer
+            - "null"
+        min:
+          format: int32
+          type:
+            - integer
+            - "null"
+        name:
+          type: string
+        zones:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - name
+        - instanceTypes
+        - capacityType
+        - desired
+        - min
+        - max
+        - zones
+      type: object
+    SetupResponse:
+      additionalProperties: false
+      properties:
+        addons:
+          items:
+            $ref: "#/components/schemas/SetupAddon"
+          type:
+            - array
+            - "null"
+        endpointPrivate:
+          type:
+            - boolean
+            - "null"
+        endpointPublic:
+          type:
+            - boolean
+            - "null"
+        kubernetesVersion:
+          type:
+            - string
+            - "null"
+        nodegroups:
+          items:
+            $ref: "#/components/schemas/SetupNodegroup"
+          type:
+            - array
+            - "null"
+        platformVersion:
+          type:
+            - string
+            - "null"
+        serviceCidr:
+          type:
+            - string
+            - "null"
+        status:
+          enum:
+            - ok
+            - unsupported
+            - permission_required
+          type: string
+        subnets:
+          items:
+            $ref: "#/components/schemas/SetupSubnet"
+          type:
+            - array
+            - "null"
+      required:
+        - status
+        - kubernetesVersion
+        - platformVersion
+        - endpointPublic
+        - endpointPrivate
+        - serviceCidr
+        - addons
+        - nodegroups
+        - subnets
+      type: object
+    SetupSubnet:
+      additionalProperties: false
+      properties:
+        cidr:
+          type: string
+        zone:
+          type: string
+      required:
+        - zone
+        - cidr
+      type: object
     StartRunInputBody:
       additionalProperties: true
       properties:
@@ -2850,6 +2982,35 @@ paths:
       summary: 레포 연결 끊기 (팀 관리자)
       tags:
         - gitops
+  /clusters/{clusterId}/setup:
+    get:
+      operationId: get-cluster-setup
+      parameters:
+        - in: path
+          name: clusterId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+        - cookie: []
+      summary: EKS 클러스터 구성 (버전·엔드포인트·애드온·노드 그룹·서브넷). EKS 가 아니면 unsupported
+      tags:
+        - cluster
   /clusters/{clusterId}/weekly-reports:
     post:
       operationId: create-weekly-report

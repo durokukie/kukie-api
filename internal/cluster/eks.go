@@ -6,12 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -50,6 +55,10 @@ type EKSTokens struct {
 	identity WebIdentity
 	sts      *sts.Client
 	now      func() time.Time
+	// EKS·EC2 를 부를 때 (시험에서 가짜 주소를 넣는다)
+	awsHTTP *http.Client
+	eksOpts []func(*eks.Options)
+	ec2Opts []func(*ec2.Options)
 
 	mu       sync.Mutex
 	sessions map[awsTarget]aws.Credentials
@@ -62,13 +71,25 @@ func NewEKSTokens(queries *store.Queries, identity WebIdentity, region string, o
 		Credentials: aws.AnonymousCredentials{},
 		HTTPClient:  &http.Client{Timeout: 10 * time.Second},
 	}, opts...)
-	return &EKSTokens{queries: queries, identity: identity, sts: client, now: time.Now, sessions: map[awsTarget]aws.Credentials{}}
+	return &EKSTokens{queries: queries, identity: identity, sts: client, now: time.Now, sessions: map[awsTarget]aws.Credentials{},
+		awsHTTP: &http.Client{Timeout: 10 * time.Second}}
 }
 
-// Token 은 TokenSource 다. stored 는 EKS 클러스터가 credential 칸에 둔 값이다 (type=eks, accountId, externalId, region, clusterName).
-func (e *EKSTokens) Token(ctx context.Context, _ store.TblCluster, stored map[string]string) (string, error) {
+// WithAWSEndpoints 는 EKS·EC2 를 부를 주소를 바꾼다 (시험용).
+func (e *EKSTokens) WithAWSEndpoints(eksOpts []func(*eks.Options), ec2Opts []func(*ec2.Options)) *EKSTokens {
+	e.eksOpts, e.ec2Opts = eksOpts, ec2Opts
+	return e
+}
+
+// eksCredential 은 EKS 클러스터가 credential 칸에 두는 값이다 (Kotlin EksCredential). 토큰은 저장하지 않는다.
+type eksCredential struct {
+	target              awsTarget
+	region, clusterName string
+}
+
+func eksCredentialOf(stored map[string]string) (eksCredential, error) {
 	if stored["type"] != "eks" {
-		return "", errors.New("저장된 자격 정보가 EKS 것이 아닙니다")
+		return eksCredential{}, errors.New("저장된 자격 정보가 EKS 것이 아닙니다")
 	}
 	var missing []string
 	for _, k := range []string{"accountId", "externalId", "region", "clusterName"} {
@@ -77,13 +98,43 @@ func (e *EKSTokens) Token(ctx context.Context, _ store.TblCluster, stored map[st
 		}
 	}
 	if len(missing) > 0 {
-		return "", fmt.Errorf("EKS 자격 정보에 %v 가 없습니다", missing)
+		return eksCredential{}, fmt.Errorf("EKS 자격 정보에 %v 가 없습니다", missing)
 	}
-	creds, err := e.assume(ctx, awsTarget{stored["accountId"], stored["externalId"]})
+	return eksCredential{target: awsTarget{stored["accountId"], stored["externalId"]}, region: stored["region"], clusterName: stored["clusterName"]}, nil
+}
+
+// withSession 은 맡은 세션으로 fn 을 부른다. 세션이 AWS 쪽에서 먼저 거부되면(만료 등) 캐시를 버리고 한 번만 다시 맡는다 (Kotlin withSession).
+func (e *EKSTokens) withSession(ctx context.Context, t awsTarget, fn func(aws.Credentials) error) error {
+	creds, err := e.assume(ctx, t)
+	if err != nil {
+		return err
+	}
+	if err = fn(creds); err == nil || !invalidSession(err) {
+		return err
+	}
+	e.mu.Lock()
+	delete(e.sessions, t)
+	e.mu.Unlock()
+	if creds, err = e.assume(ctx, t); err != nil {
+		return err
+	}
+	if err = fn(creds); err != nil && invalidSession(err) {
+		return ErrAWSRoleNotAssumable
+	}
+	return err
+}
+
+// Token 은 TokenSource 다. stored 는 EKS 클러스터가 credential 칸에 둔 값이다 (type=eks, accountId, externalId, region, clusterName).
+func (e *EKSTokens) Token(ctx context.Context, _ store.TblCluster, stored map[string]string) (string, error) {
+	cred, err := eksCredentialOf(stored)
 	if err != nil {
 		return "", err
 	}
-	return signEKSToken(ctx, creds, stored["region"], stored["clusterName"], e.now())
+	creds, err := e.assume(ctx, cred.target)
+	if err != nil {
+		return "", err
+	}
+	return signEKSToken(ctx, creds, cred.region, cred.clusterName, e.now())
 }
 
 // assume 은 캐시된 세션을 쓰거나 STS 에서 새로 받는다.
@@ -97,7 +148,8 @@ func (e *EKSTokens) assume(ctx context.Context, t awsTarget) (aws.Credentials, e
 	// 고객 역할의 신뢰 조건(sub = kukie:team:<팀 ID>)이 팀에 묶여 있으므로, ExternalId 를 발급한 팀의 토큰만 만든다
 	connection, err := e.queries.GetAwsConnectionByExternalID(ctx, t.externalID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return aws.Credentials{}, errors.New("AWS 연결이 없어 역할을 맡을 수 없습니다")
+		// 그 ExternalId 의 연결이 없으면(팀을 지웠다) 역할을 맡을 수 없다 (Kotlin ConnectionWebIdentityTokenSource)
+		return aws.Credentials{}, ErrAWSRoleNotAssumable
 	}
 	if err != nil {
 		return aws.Credentials{}, err
@@ -113,7 +165,7 @@ func (e *EKSTokens) assume(ctx context.Context, t awsTarget) (aws.Credentials, e
 		DurationSeconds:  aws.Int32(eksSessionSeconds),
 	})
 	if err != nil {
-		return aws.Credentials{}, fmt.Errorf("고객 역할을 맡지 못했습니다: %w", err)
+		return aws.Credentials{}, assumeFailure(err)
 	}
 	c := out.Credentials
 	creds := aws.Credentials{AccessKeyID: aws.ToString(c.AccessKeyId), SecretAccessKey: aws.ToString(c.SecretAccessKey),
@@ -137,4 +189,26 @@ func signEKSToken(ctx context.Context, creds aws.Credentials, region, clusterNam
 		return "", err
 	}
 	return eksTokenPrefix + base64.RawURLEncoding.EncodeToString([]byte(url)), nil
+}
+
+// assumeFailure 는 Kotlin assumeFailure 다. 403(AccessDenied, IDPRejectedClaim)이거나 고객 계정에 우리 공급자가 없으면
+// (InvalidIdentityToken "No OpenIDConnect provider found" — 스택을 지웠다) 역할을 맡을 수 없는 것이고, 우리 쪽 문제일 수 있는
+// 나머지 토큰 오류와 AWS 가 discovery·JWKS 를 읽지 못한 경우는 AWS_OIDC_UNREACHABLE 이다. 스로틀링 같은 나머지는 그대로 준다.
+func assumeFailure(err error) error {
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	code := apiErr.ErrorCode()
+	var httpErr *awshttp.ResponseError
+	forbidden := errors.As(err, &httpErr) && httpErr.HTTPStatusCode() == http.StatusForbidden
+	switch {
+	case forbidden || code == "AccessDenied" || code == "IDPRejectedClaim":
+		return ErrAWSRoleNotAssumable
+	case code == "InvalidIdentityToken" && strings.Contains(strings.ToLower(apiErr.ErrorMessage()), "no openidconnect provider found"):
+		return ErrAWSRoleNotAssumable
+	case code == "InvalidIdentityToken" || code == "ExpiredTokenException" || code == "IDPCommunicationError":
+		return ErrAWSOIDCUnreachable
+	}
+	return err
 }

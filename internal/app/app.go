@@ -84,8 +84,9 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	}
 	addresses := cluster.NewAddressChecker(cfg.Cluster.AllowLocal)
 	// EKS·OKE 클러스터의 토큰: 서버가 읽을 때(보고서 지표)와 에이전트에 줄 때(연결 정보) 같이 쓴다
+	eksTokens := cluster.NewEKSTokens(store.New(pool), issuer, cfg.Cluster.AWSRegion)
 	clusterTokens := map[string]cluster.TokenSource{
-		"EKS": cluster.NewEKSTokens(store.New(pool), issuer, cfg.Cluster.AWSRegion),
+		"EKS": eksTokens,
 		"OKE": cluster.NewOKETokens(store.New(pool), cipher, issuer),
 	}
 	clusterSvc := cluster.NewService(pool, logger, cipher, addresses)
@@ -108,7 +109,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			team.NewHandler(teamSvc, authn, team.NewGuard(pool)),
 			inbox.NewHandler(pool, authn),
 			issuer,
-			cluster.NewHandler(clusterSvc, authn, cluster.ParseEgress(cfg.Cluster.EgressCIDRs)),
+			cluster.NewHandler(clusterSvc, authn, cluster.ParseEgress(cfg.Cluster.EgressCIDRs), eksTokens),
 			cluster.NewInternalHandler(clusterSvc, internal, authn, clusterTokens),
 			llm.NewHandler(llm.Targets{Redis: rdb.Client, Logger: logger,
 				Config: llm.Config{BaseURL: cfg.AI.OSSBaseURL, APIKey: cfg.AI.OSSAPIKey, Model: cfg.AI.OSSModel}}, internal),
