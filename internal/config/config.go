@@ -159,6 +159,21 @@ type Cluster struct {
 	EgressCIDRs string
 	// AWSRegion 은 EKS 역할을 맡을 STS 지역이다 (AWS_REGION, 기본 ap-northeast-2).
 	AWSRegion string
+	// AWS 는 고객 AWS 계정 연결 설정이다 (Kotlin cluster.aws.*).
+	AWS AWSConnection
+}
+
+// AWSConnection 은 Kotlin ClusterAwsProperties 다. 환경 변수 이름은 Spring 이 cluster.aws.* 를 읽는 이름과 같다.
+type AWSConnection struct {
+	// StackName 은 고객 스택 이름 앞부분이다 (CLUSTER_AWS_STACKNAME, 기본 kukie-access).
+	StackName string
+	// ConsoleRegion 은 CloudFormation·CloudShell 콘솔을 여는 리전이다 (CLUSTER_AWS_CONSOLEREGION, 기본 ap-northeast-2).
+	ConsoleRegion string
+	// Regions 는 EKS 를 찾고 등록할 리전들이다 (CLUSTER_AWS_REGIONS, 쉼표로 나눔, 기본 ap-northeast-2).
+	Regions []string
+	// STSEndpoint·EKSEndpoint·EC2Endpoint 는 AWS 를 부를 주소를 바꾼다 (AWS_ENDPOINT_URL_STS 등, 없으면 AWS_ENDPOINT_URL).
+	// AWS SDK 가 읽는 표준 변수와 같아 Kotlin 서버도 같은 값으로 가짜 AWS 를 부른다 (시험·비교용). 비면 진짜 AWS 다.
+	STSEndpoint, EKSEndpoint, EC2Endpoint string
 }
 
 // Features 는 /users/me 가 화면에 알려 주는 켜짐·꺼짐이다. Kotlin 과 같은 변수로 판단한다.
@@ -305,6 +320,20 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.Cluster.OCIQueryEndpoint = env("CLUSTER_OCI_QUERYENDPOINT", "https://query.{region}.oraclecloud.com")
 	cfg.Cluster.AWSRegion = env("AWS_REGION", "ap-northeast-2")
 	cfg.Cluster.EgressCIDRs = getenv("KUKIE_EGRESS_CIDRS")
+	awsEndpoint := getenv("AWS_ENDPOINT_URL")
+	cfg.Cluster.AWS = AWSConnection{
+		StackName: env("CLUSTER_AWS_STACKNAME", "kukie-access"), ConsoleRegion: env("CLUSTER_AWS_CONSOLEREGION", "ap-northeast-2"),
+		STSEndpoint: env("AWS_ENDPOINT_URL_STS", awsEndpoint), EKSEndpoint: env("AWS_ENDPOINT_URL_EKS", awsEndpoint),
+		EC2Endpoint: env("AWS_ENDPOINT_URL_EC2", awsEndpoint),
+	}
+	for _, r := range strings.Split(env("CLUSTER_AWS_REGIONS", "ap-northeast-2"), ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			cfg.Cluster.AWS.Regions = append(cfg.Cluster.AWS.Regions, r)
+		}
+	}
+	if len(cfg.Cluster.AWS.Regions) == 0 {
+		errs = append(errs, errors.New("CLUSTER_AWS_REGIONS 에 리전이 하나는 있어야 합니다"))
+	}
 	if cfg.Cluster.AllowLocal, err = strconv.ParseBool(env("CLUSTER_ALLOW_LOCAL", "false")); err != nil {
 		errs = append(errs, fmt.Errorf("CLUSTER_ALLOW_LOCAL: %w", err))
 	}

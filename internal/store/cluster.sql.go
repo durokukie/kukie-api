@@ -85,6 +85,68 @@ func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (T
 	return i, err
 }
 
+const createEksCluster = `-- name: CreateEksCluster :one
+insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
+                         context_name, default_namespace, fingerprint, status, access_level, created_at, updated_at)
+values ($1, $2, $3, $4, 'EKS', $5, $6, false, $7, $8, $9, $10, 'disconnected', $11, $12, $12)
+returning id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential, context_name, default_namespace, fingerprint, status, last_checked_at, created_at, updated_at, has_gpu, access_level, access_level_failed_at
+`
+
+type CreateEksClusterParams struct {
+	ID               uuid.UUID
+	TeamID           uuid.UUID
+	RegisteredBy     uuid.UUID
+	Name             string
+	ApiServer        string
+	CaData           *string
+	Credential       string
+	ContextName      string
+	DefaultNamespace string
+	Fingerprint      string
+	AccessLevel      *string
+	CreatedAt        time.Time
+}
+
+func (q *Queries) CreateEksCluster(ctx context.Context, arg CreateEksClusterParams) (TblCluster, error) {
+	row := q.db.QueryRow(ctx, createEksCluster,
+		arg.ID,
+		arg.TeamID,
+		arg.RegisteredBy,
+		arg.Name,
+		arg.ApiServer,
+		arg.CaData,
+		arg.Credential,
+		arg.ContextName,
+		arg.DefaultNamespace,
+		arg.Fingerprint,
+		arg.AccessLevel,
+		arg.CreatedAt,
+	)
+	var i TblCluster
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RegisteredBy,
+		&i.Name,
+		&i.Provider,
+		&i.ApiServer,
+		&i.CaData,
+		&i.Insecure,
+		&i.Credential,
+		&i.ContextName,
+		&i.DefaultNamespace,
+		&i.Fingerprint,
+		&i.Status,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasGpu,
+		&i.AccessLevel,
+		&i.AccessLevelFailedAt,
+	)
+	return i, err
+}
+
 const createOKECluster = `-- name: CreateOKECluster :one
 insert into tbl_cluster (id, team_id, registered_by, name, provider, api_server, ca_data, insecure, credential,
                          context_name, default_namespace, fingerprint, status, access_level, created_at, updated_at)
@@ -489,6 +551,35 @@ func (q *Queries) LockClusterID(ctx context.Context, id uuid.UUID) (uuid.UUID, e
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const markClusterAccessLevelFailed = `-- name: MarkClusterAccessLevelFailed :exec
+update tbl_cluster set access_level_failed_at = $1 where id = any($2::uuid[])
+`
+
+type MarkClusterAccessLevelFailedParams struct {
+	At  *time.Time
+	Ids []uuid.UUID
+}
+
+func (q *Queries) MarkClusterAccessLevelFailed(ctx context.Context, arg MarkClusterAccessLevelFailedParams) error {
+	_, err := q.db.Exec(ctx, markClusterAccessLevelFailed, arg.At, arg.Ids)
+	return err
+}
+
+const recordClusterAccessLevel = `-- name: RecordClusterAccessLevel :exec
+update tbl_cluster set access_level = $1, access_level_failed_at = null where id = any($2::uuid[])
+`
+
+type RecordClusterAccessLevelParams struct {
+	AccessLevel *string
+	Ids         []uuid.UUID
+}
+
+// 엔티티를 통째로 쓰면 그사이 에이전트가 남긴 상태 확인을 덮어쓰므로 레벨 칸만 바꾼다.
+func (q *Queries) RecordClusterAccessLevel(ctx context.Context, arg RecordClusterAccessLevelParams) error {
+	_, err := q.db.Exec(ctx, recordClusterAccessLevel, arg.AccessLevel, arg.Ids)
+	return err
 }
 
 const replaceClusterConnection = `-- name: ReplaceClusterConnection :one
