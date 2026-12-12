@@ -20,8 +20,14 @@ const ServingAllowedHosts = "1.1.1.1"
 func ServingScenario() []Step {
 	c := func(path string) string { return "/clusters/{{sv}}/serving" + path }
 	return []Step{
+		// 앞 시나리오의 팀은 지워졌다. 서빙 팀을 새로 만들고 bob 을 팀원으로 둔다
+		{Name: "서빙 팀 만들기", As: "admin", Method: "POST", Path: "/teams", Body: `{"name":"Serving"}`, Save: map[string]string{"svTeam": "id"}},
+		{Name: "서빙 팀 초대", As: "admin", Method: "POST", Path: "/teams/{{svTeam}}/invitations", Body: `{"email":"bob@example.com"}`, Save: map[string]string{"svInv": "id"}},
+		{Name: "서빙 팀 초대 수락", As: "bob", Method: "POST", Path: "/teams/invitations/{{svInv}}/accept"},
 		{Name: "서빙 클러스터 등록", As: "admin", Method: "POST", Path: "/clusters",
-			Body: `{"teamId":"{{team}}","name":"serving","namespace":"serving","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"sv": "id"}},
+			Body: `{"teamId":"{{svTeam}}","name":"serving","namespace":"serving","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"sv": "id"}},
+		{Name: "서빙 클러스터 2 등록", As: "admin", Method: "POST", Path: "/clusters",
+			Body: `{"teamId":"{{svTeam}}","name":"serving-2","namespace":"serving-2","kubeconfig":"` + kubeconfig + `"}`, Save: map[string]string{"sv2": "id"}},
 		{Name: "서빙 상태: 설정 전", As: "admin", Method: "GET", Path: c("/info")},
 		{Name: "서빙 상태: 로그인 안 함", Method: "GET", Path: c("/info")},
 		{Name: "서빙 상태: 팀원은 403", As: "bob", Method: "GET", Path: c("/info")},
@@ -121,7 +127,7 @@ func ServingScenario() []Step {
 		{Name: "내 키 지우기: 없는 키", As: "carol", Method: "DELETE", Path: "/serving/accesses/{{acc}}/keys/01900000-0000-7000-8000-00000000ffff"},
 		{Name: "관리자 키 목록", As: "admin", Method: "GET", Path: c("/accesses/{{acc}}/keys")},
 		{Name: "관리자 키 지우기", As: "admin", Method: "DELETE", Path: c("/accesses/{{acc}}/keys/{{skey2ID}}")},
-		{Name: "관리자 키 목록: 다른 클러스터의 권한", As: "admin", Method: "GET", Path: "/clusters/{{cluster2}}/serving/accesses/{{acc}}/keys"},
+		{Name: "관리자 키 목록: 다른 클러스터의 권한", As: "admin", Method: "GET", Path: "/clusters/{{sv2}}/serving/accesses/{{acc}}/keys"},
 		{Name: "게이트웨이: 키 목록", As: "gateway", Method: "POST", Path: "/internal/serving-gateway/key-snapshot"},
 
 		// OpenAI 모양 입구. 카운터는 허용하지 않은 호스트라 붙기 전에 실패한다

@@ -32,32 +32,37 @@ func NewHandler(svc *Service, authn *auth.Authenticator) *Handler {
 	return &Handler{svc: svc, authn: authn}
 }
 
-type clusterPath struct {
+// ClusterPath 는 {clusterId} 경로다. Huma 는 내보낸 타입을 묻어 둬야 경로 값을 채운다.
+type ClusterPath struct {
 	ClusterID string `path:"clusterId" format:"uuid"`
 }
 
-type accessPath struct {
+// AccessPath 는 {accessId} 경로다.
+type AccessPath struct {
 	AccessID string `path:"accessId" format:"uuid"`
 }
 
-type clusterAccessPath struct {
-	clusterPath
+// ClusterAccessPath 는 {clusterId}/…/{accessId} 경로다.
+type ClusterAccessPath struct {
+	ClusterPath
 	AccessID string `path:"accessId" format:"uuid"`
 }
 
-type pageQuery struct {
+// PageQuery 는 Spring Pageable 의 page·size 다.
+type PageQuery struct {
 	Page int `query:"page" default:"0" doc:"0부터"`
 	Size int `query:"size" default:"20" doc:"1~100"`
 }
 
-type usageQuery struct {
+// UsageQuery 는 사용량 기간이다.
+type UsageQuery struct {
 	From string `query:"from" format:"date" doc:"UTC 날짜 (기본: to 의 6일 전, 89일 전까지)"`
 	To   string `query:"to" format:"date" doc:"UTC 날짜 (기본: 오늘)"`
 }
 
 type (
 	endpointInput struct {
-		clusterPath
+		ClusterPath
 		Body struct {
 			_            struct{} `json:"-" additionalProperties:"true"`
 			BaseURL      string   `json:"baseUrl" doc:"https://<허용한 호스트>/v1"`
@@ -66,41 +71,41 @@ type (
 		}
 	}
 	credentialInput struct {
-		clusterPath
+		ClusterPath
 		Body struct {
 			_      struct{}  `json:"-" additionalProperties:"true"`
 			Models []*string `json:"models" doc:"1~100개, 이름은 1~200자 [A-Za-z0-9][A-Za-z0-9._/-]*"`
 		}
 	}
 	inviteInput struct {
-		clusterPath
+		ClusterPath
 		Body struct {
 			_     struct{} `json:"-" additionalProperties:"true"`
 			Email string   `json:"email"`
 		}
 	}
 	listAccessesInput struct {
-		clusterPath
-		pageQuery
+		ClusterPath
+		PageQuery
 	}
 	adminKeysInput struct {
-		clusterAccessPath
-		pageQuery
+		ClusterAccessPath
+		PageQuery
 	}
 	adminKeyInput struct {
-		clusterAccessPath
+		ClusterAccessPath
 		KeyID string `path:"keyId" format:"uuid"`
 	}
 	myKeysInput struct {
-		accessPath
-		pageQuery
+		AccessPath
+		PageQuery
 	}
 	myKeyInput struct {
-		accessPath
+		AccessPath
 		KeyID string `path:"keyId" format:"uuid"`
 	}
 	issueKeyInput struct {
-		accessPath
+		AccessPath
 		Body struct {
 			_             struct{} `json:"-" additionalProperties:"true"`
 			Name          string   `json:"name" doc:"1~80자"`
@@ -108,7 +113,7 @@ type (
 		}
 	}
 	modelAccessInput struct {
-		clusterPath
+		ClusterPath
 		Body struct {
 			_       struct{} `json:"-" additionalProperties:"true"`
 			Model   string   `json:"model"`
@@ -116,16 +121,16 @@ type (
 		}
 	}
 	myUsageInput struct {
-		accessPath
-		usageQuery
+		AccessPath
+		UsageQuery
 	}
 	adminUsageInput struct {
-		clusterPath
+		ClusterPath
 		User string `query:"user" format:"uuid" doc:"주면 그 사용자 것만"`
-		usageQuery
+		UsageQuery
 	}
 	overviewInput struct {
-		clusterPath
+		ClusterPath
 		Model string `query:"model" doc:"주면 사용량·거절을 그 모델로 좁힌다"`
 	}
 
@@ -290,7 +295,7 @@ func (h *Handler) putEndpoint(ctx context.Context, in *endpointInput) (*struct{}
 	return nil, h.svc.ConfigureEndpoint(ctx, id[0], userID, b.BaseURL, b.ServiceToken, b.Models)
 }
 
-func (h *Handler) getEndpoint(ctx context.Context, in *clusterPath) (*endpointOutput, error) {
+func (h *Handler) getEndpoint(ctx context.Context, in *ClusterPath) (*endpointOutput, error) {
 	userID, id, err := ids(ctx, in.ClusterID)
 	if err != nil {
 		return nil, err
@@ -303,7 +308,7 @@ func (h *Handler) getEndpoint(ctx context.Context, in *clusterPath) (*endpointOu
 	return &endpointOutput{ContentType: "application/json", Body: body}, err
 }
 
-func (h *Handler) deleteEndpoint(ctx context.Context, in *clusterPath) (*struct{}, error) {
+func (h *Handler) deleteEndpoint(ctx context.Context, in *ClusterPath) (*struct{}, error) {
 	userID, id, err := ids(ctx, in.ClusterID)
 	if err != nil {
 		return nil, err
@@ -311,7 +316,7 @@ func (h *Handler) deleteEndpoint(ctx context.Context, in *clusterPath) (*struct{
 	return nil, h.svc.DeleteEndpoint(ctx, id[0], userID)
 }
 
-func (h *Handler) adminInfo(ctx context.Context, in *clusterPath) (*infoOutput, error) {
+func (h *Handler) adminInfo(ctx context.Context, in *ClusterPath) (*infoOutput, error) {
 	userID, id, err := ids(ctx, in.ClusterID)
 	if err != nil {
 		return nil, err
@@ -348,7 +353,7 @@ func (h *Handler) issueCredential(ctx context.Context, in *credentialInput) (*cr
 	return &credentialOutput{CacheControl: "no-store", Body: res}, nil
 }
 
-func (h *Handler) revokeCredential(ctx context.Context, in *clusterPath) (*struct{}, error) {
+func (h *Handler) revokeCredential(ctx context.Context, in *ClusterPath) (*struct{}, error) {
 	userID, id, err := ids(ctx, in.ClusterID)
 	if err != nil {
 		return nil, err
@@ -378,7 +383,7 @@ func (h *Handler) accesses(ctx context.Context, in *listAccessesInput) (*accessP
 	return &accessPageOutput{Body: res}, err
 }
 
-func (h *Handler) revokeAccess(ctx context.Context, in *clusterAccessPath) (*struct{}, error) {
+func (h *Handler) revokeAccess(ctx context.Context, in *ClusterAccessPath) (*struct{}, error) {
 	userID, id, err := ids(ctx, in.ClusterID, in.AccessID)
 	if err != nil {
 		return nil, err
@@ -403,7 +408,7 @@ func (h *Handler) revokeAdminKey(ctx context.Context, in *adminKeyInput) (*struc
 	return nil, h.svc.RevokeAdminKey(ctx, id[0], id[1], userID, id[2])
 }
 
-func (h *Handler) modelAccess(ctx context.Context, in *clusterPath) (*modelAccessOutput, error) {
+func (h *Handler) modelAccess(ctx context.Context, in *ClusterPath) (*modelAccessOutput, error) {
 	userID, id, err := ids(ctx, in.ClusterID)
 	if err != nil {
 		return nil, err
@@ -477,7 +482,7 @@ func (h *Handler) myInvitations(ctx context.Context, _ *struct{}) (*invitationsO
 	return &invitationsOutput{Body: res}, err
 }
 
-func (h *Handler) accept(ctx context.Context, in *accessPath) (*struct{}, error) {
+func (h *Handler) accept(ctx context.Context, in *AccessPath) (*struct{}, error) {
 	userID, id, err := ids(ctx, in.AccessID)
 	if err != nil {
 		return nil, err
@@ -485,7 +490,7 @@ func (h *Handler) accept(ctx context.Context, in *accessPath) (*struct{}, error)
 	return nil, h.svc.Accept(ctx, id[0], userID)
 }
 
-func (h *Handler) decline(ctx context.Context, in *accessPath) (*struct{}, error) {
+func (h *Handler) decline(ctx context.Context, in *AccessPath) (*struct{}, error) {
 	userID, id, err := ids(ctx, in.AccessID)
 	if err != nil {
 		return nil, err
@@ -493,7 +498,7 @@ func (h *Handler) decline(ctx context.Context, in *accessPath) (*struct{}, error
 	return nil, h.svc.Decline(ctx, id[0], userID)
 }
 
-func (h *Handler) myInfo(ctx context.Context, in *accessPath) (*infoOutput, error) {
+func (h *Handler) myInfo(ctx context.Context, in *AccessPath) (*infoOutput, error) {
 	userID, id, err := ids(ctx, in.AccessID)
 	if err != nil {
 		return nil, err
@@ -553,7 +558,7 @@ func (h *Handler) myUsage(ctx context.Context, in *myUsageInput) (*usageOutput, 
 }
 
 // dates 는 ISO 날짜(yyyy-MM-dd)다. 비면 주지 않은 것으로 본다 (Spring 도 빈 값은 null).
-func (q usageQuery) dates() (from, to *time.Time, err error) {
+func (q UsageQuery) dates() (from, to *time.Time, err error) {
 	parse := func(s string) (*time.Time, error) {
 		if s == "" {
 			return nil, nil
