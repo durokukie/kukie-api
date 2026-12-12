@@ -53,8 +53,9 @@ func humaConfig(docs bool) huma.Config {
 	cfg.CreateHooks = nil
 	// 로그인한 요청은 access 토큰을 Authorization: Bearer 헤더나 httpOnly 쿠키로 보낸다 (Kotlin 과 같다).
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		SecurityBearer: {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
-		SecurityCookie: {Type: "apiKey", In: "cookie", Name: "__Host-kukie_access", Description: "로컬 http 에서는 kukie_access"},
+		SecurityBearer:   {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
+		SecurityCookie:   {Type: "apiKey", In: "cookie", Name: "__Host-kukie_access", Description: "로컬 http 에서는 kukie_access"},
+		SecurityInternal: {Type: "apiKey", In: "header", Name: "X-Kukie-Internal-Token", Description: "에이전트 토큰 (KUKIE_INTERNAL_TOKEN)"},
 	}
 	if !docs {
 		cfg.OpenAPIPath, cfg.DocsPath, cfg.SchemasPath = "", "", ""
@@ -93,7 +94,15 @@ func requestLogger(logger *slog.Logger) echo.MiddlewareFunc {
 const (
 	SecurityBearer = "bearer"
 	SecurityCookie = "cookie"
+	// SecurityInternal 은 에이전트가 붙이는 내부 API 토큰이다.
+	SecurityInternal = "internal"
 )
 
 // Authenticated 는 "로그인 필요"를 OpenAPI 에 적는 값이다. 둘 중 하나면 된다.
 var Authenticated = []map[string][]string{{SecurityBearer: {}}, {SecurityCookie: {}}}
+
+// Internal 은 "에이전트 토큰 필요"를 OpenAPI 에 적는 값이다.
+var Internal = []map[string][]string{{SecurityInternal: {}}}
+
+// InternalAsUser 는 에이전트 토큰과 사용자 Bearer 토큰이 함께 필요한 경로다 (에이전트가 사용자 대신 부른다).
+var InternalAsUser = []map[string][]string{{SecurityInternal: {}, SecurityBearer: {}}}

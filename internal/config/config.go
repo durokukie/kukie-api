@@ -35,6 +35,15 @@ type Config struct {
 	Auth     Auth
 	Features Features
 	Cluster  Cluster
+	Internal Internal
+}
+
+// Internal 은 에이전트·게이트웨이가 쓰는 내부 API 토큰이다 (Kotlin internal.*). X-Kukie-Internal-Token 헤더로 온다.
+type Internal struct {
+	// Token 은 에이전트 토큰이다 (KUKIE_INTERNAL_TOKEN). 비어 있으면 내부 API 는 모두 401 이다.
+	Token string
+	// GatewayToken 은 서빙 게이트웨이 토큰이다 (KUKIE_GATEWAY_INTERNAL_TOKEN). 있으면 Token 과 달라야 한다.
+	GatewayToken string
 }
 
 // Database 는 Postgres 접속 정보다.
@@ -198,6 +207,12 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.Cluster.OIDCAdditionalPublicKeys = getenv("KUKIE_OIDC_ADDITIONAL_PUBLIC_KEYS")
 	if cfg.Cluster.AllowLocal, err = strconv.ParseBool(env("CLUSTER_ALLOW_LOCAL", "false")); err != nil {
 		errs = append(errs, fmt.Errorf("CLUSTER_ALLOW_LOCAL: %w", err))
+	}
+
+	cfg.Internal = Internal{Token: getenv("KUKIE_INTERNAL_TOKEN"), GatewayToken: getenv("KUKIE_GATEWAY_INTERNAL_TOKEN")}
+	// Kotlin InternalProperties 와 같은 규칙: 게이트웨이 토큰이 새면 에이전트 API 까지 열리지 않게 둘이 달라야 한다.
+	if g := cfg.Internal.GatewayToken; g != "" && (strings.TrimSpace(g) == "" || g == cfg.Internal.Token) {
+		errs = append(errs, errors.New("KUKIE_GATEWAY_INTERNAL_TOKEN 은 공백이 아니어야 하고 KUKIE_INTERNAL_TOKEN 과 달라야 합니다"))
 	}
 
 	cfg.Features = Features{

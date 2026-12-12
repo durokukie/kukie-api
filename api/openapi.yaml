@@ -94,6 +94,68 @@ components:
         - createdAt
         - updatedAt
       type: object
+    ContextConversation:
+      additionalProperties: false
+      properties:
+        clusterFingerprint:
+          type: string
+        clusterId:
+          type: string
+        context:
+          type: string
+        id:
+          type: string
+        namespace:
+          type: string
+        repoLinkState: {}
+        shared:
+          type: boolean
+        teamId:
+          type: string
+        title:
+          type: string
+        userId:
+          type: string
+      required:
+        - id
+        - clusterId
+        - teamId
+        - userId
+        - title
+        - shared
+        - context
+        - namespace
+        - clusterFingerprint
+        - repoLinkState
+      type: object
+    ContextResponse:
+      additionalProperties: false
+      properties:
+        activeRun:
+          $ref: "#/components/schemas/RunResponse"
+        activeRunPlans:
+          items:
+            $ref: "#/components/schemas/PlanResponse"
+          type:
+            - array
+            - "null"
+        conversation:
+          $ref: "#/components/schemas/ContextConversation"
+        history:
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+          type:
+            - array
+            - "null"
+        userId:
+          type: string
+      required:
+        - userId
+        - conversation
+        - activeRun
+        - activeRunPlans
+        - history
+      type: object
     ConversationCountBody:
       additionalProperties: false
       properties:
@@ -290,6 +352,16 @@ components:
       required:
         - status
       type: object
+    HistoryEntry:
+      additionalProperties: false
+      properties:
+        agentMessages: {}
+        runId:
+          type: string
+      required:
+        - runId
+        - agentMessages
+      type: object
     InboxResponse:
       additionalProperties: false
       properties:
@@ -308,6 +380,25 @@ components:
       required:
         - invitations
         - notifications
+      type: object
+    InterruptRunsResponse:
+      additionalProperties: false
+      properties:
+        closedPlans:
+          items:
+            $ref: "#/components/schemas/PlanResponse"
+          type:
+            - array
+            - "null"
+        runs:
+          items:
+            $ref: "#/components/schemas/RunResponse"
+          type:
+            - array
+            - "null"
+      required:
+        - runs
+        - closedPlans
       type: object
     InvitationResponse:
       additionalProperties: false
@@ -409,6 +500,15 @@ components:
       required:
         - keys
       type: object
+    MessageBody:
+      additionalProperties: true
+      properties:
+        message:
+          description: 끊긴 run 의 오류 메시지
+          type: string
+      required:
+        - message
+      type: object
     NotificationResponse:
       additionalProperties: false
       properties:
@@ -473,6 +573,88 @@ components:
         - code
         - redirectUri
       type: object
+    OrphanedOutputBody:
+      additionalProperties: false
+      properties:
+        interrupted:
+          format: int64
+          type: integer
+      required:
+        - interrupted
+      type: object
+    PlanResponse:
+      additionalProperties: false
+      properties:
+        appliedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        code:
+          type: string
+        createdAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        decision: {}
+        executionResult: {}
+        failureReason:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        payload: {}
+        requestHash:
+          type: string
+        risk:
+          enum:
+            - caution
+            - destructive
+          type: string
+        runId:
+          type: string
+        status:
+          enum:
+            - DRAFT
+            - WAITING_APPROVAL
+            - APPROVED
+            - EXECUTING
+            - APPLIED
+            - EFFECT_VERIFIED
+            - REJECTED
+            - EXPIRED
+            - STALE
+            - FAILED
+            - UNKNOWN
+          type: string
+        toolCallId:
+          type: string
+        toolName:
+          type: string
+        updatedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+      required:
+        - id
+        - code
+        - runId
+        - toolCallId
+        - toolName
+        - status
+        - risk
+        - payload
+        - requestHash
+        - decision
+        - executionResult
+        - failureReason
+        - appliedAt
+        - createdAt
+        - updatedAt
+      type: object
     RefreshInputBody:
       additionalProperties: true
       properties:
@@ -514,6 +696,21 @@ components:
           type: string
       required:
         - title
+      type: object
+    RepoLinkStateInputBody:
+      additionalProperties: true
+      properties:
+        state:
+          description: JSON 객체. 통째로 덮어쓴다
+      required:
+        - state
+      type: object
+    RepoLinkStateResponse:
+      additionalProperties: false
+      properties:
+        state: {}
+      required:
+        - state
       type: object
     ReportSchedule:
       additionalProperties: false
@@ -582,6 +779,66 @@ components:
         - time
         - timeZone
       type: object
+    RunResponse:
+      additionalProperties: false
+      properties:
+        agentMessages: {}
+        conversationId:
+          type: string
+        finishedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        id:
+          type: string
+        inputText:
+          type:
+            - string
+            - "null"
+        kind:
+          enum:
+            - chat
+            - mode_change
+          type: string
+        mode:
+          type: string
+        requestId:
+          type: string
+        responsePayload: {}
+        seq:
+          format: int32
+          type: integer
+        startedAt:
+          description: UTC, 시간대 없음 (Kotlin LocalDateTime)
+          examples:
+            - "2026-12-12T01:23:45.123456"
+          type: string
+        status:
+          enum:
+            - running
+            - awaiting_approval
+            - recovery_required
+            - completed
+            - failed
+            - interrupted
+          type: string
+        usageSummary: {}
+      required:
+        - id
+        - conversationId
+        - requestId
+        - seq
+        - kind
+        - mode
+        - status
+        - inputText
+        - responsePayload
+        - agentMessages
+        - usageSummary
+        - startedAt
+        - finishedAt
+      type: object
     SentTeamInvitationResponse:
       additionalProperties: false
       properties:
@@ -642,6 +899,41 @@ components:
         - context
         - namespace
         - pending
+      type: object
+    StartRunInputBody:
+      additionalProperties: true
+      properties:
+        inputText:
+          type:
+            - string
+            - "null"
+        kind:
+          enum:
+            - chat
+            - mode_change
+          type: string
+        mode:
+          maxLength: 20
+          type: string
+        requestId:
+          description: 에이전트가 정한 요청 id. 같은 id 로 다시 오면 이전 run 을 준다
+          maxLength: 64
+          type: string
+      required:
+        - requestId
+        - kind
+        - mode
+      type: object
+    StartRunResponse:
+      additionalProperties: false
+      properties:
+        created:
+          type: boolean
+        run:
+          $ref: "#/components/schemas/RunResponse"
+      required:
+        - run
+        - created
       type: object
     TeamInvitationResponse:
       additionalProperties: false
@@ -830,6 +1122,52 @@ components:
       required:
         - role
       type: object
+    UpdateRunInputBody:
+      additionalProperties: true
+      properties:
+        appendAgentMessages:
+          description: JSON 배열. 지금까지의 메시지 뒤에 덧붙인다
+        responsePayload:
+          description: JSON 객체. 통째로 바꾼다
+        status:
+          enum:
+            - running
+            - awaiting_approval
+            - recovery_required
+            - completed
+            - failed
+            - interrupted
+          type:
+            - string
+            - "null"
+        title:
+          description: 모델이 지은 제목. titleFrom 과 함께 올 때만 쓰고, 못 쓰면 titleFrom 으로 짓는다
+          type:
+            - string
+            - "null"
+        titleFrom:
+          description: 대화가 기본 제목이면 이 첫 메시지로 제목을 짓는다
+          type:
+            - string
+            - "null"
+        usageSummary:
+          description: JSON 객체. 통째로 바꾼다
+      type: object
+    UpdateRunResponse:
+      additionalProperties: false
+      properties:
+        closedPlans:
+          items:
+            $ref: "#/components/schemas/PlanResponse"
+          type:
+            - array
+            - "null"
+        run:
+          $ref: "#/components/schemas/RunResponse"
+      required:
+        - run
+        - closedPlans
+      type: object
     UserResponse:
       additionalProperties: false
       properties:
@@ -869,6 +1207,11 @@ components:
       description: 로컬 http 에서는 kukie_access
       in: cookie
       name: __Host-kukie_access
+      type: apiKey
+    internal:
+      description: 에이전트 토큰 (KUKIE_INTERNAL_TOKEN)
+      in: header
+      name: X-Kukie-Internal-Token
       type: apiKey
 info:
   description: Kukie API 서버 (Go). 화면은 /api 아래로 부르고 Caddy 가 /api 를 뗀다.
@@ -1404,6 +1747,268 @@ paths:
       summary: 알림 읽음 표시. 다시 읽어도 처음 읽은 시각을 유지한다
       tags:
         - inbox
+  /internal/conversations/{conversationId}/context:
+    get:
+      operationId: get-conversation-context
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: chat 이면 읽기, approve 면 승인·재개할 수 있는 사람인지도 본다
+          explode: false
+          in: query
+          name: purpose
+          required: true
+          schema:
+            description: chat 이면 읽기, approve 면 승인·재개할 수 있는 사람인지도 본다
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+          internal: []
+      summary: 에이전트가 읽는 대화 맥락
+      tags:
+        - internal
+  /internal/conversations/{conversationId}/interrupt:
+    post:
+      operationId: interrupt-conversation
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InterruptRunsResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 대화의 끝나지 않은 run 모두 끊기
+      tags:
+        - internal
+  /internal/conversations/{conversationId}/repo-link-state:
+    get:
+      operationId: get-repo-link-state
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepoLinkStateResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 마지막으로 본 레포 연결 상태
+      tags:
+        - internal
+    put:
+      operationId: update-repo-link-state
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepoLinkStateInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepoLinkStateResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 레포 연결 상태 덮어쓰기
+      tags:
+        - internal
+  /internal/conversations/{conversationId}/runs:
+    post:
+      operationId: start-run
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartRunInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartRunResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+          internal: []
+      summary: 요청 시작 (새로 만들면 201, 같은 requestId 재시도면 200)
+      tags:
+        - internal
+  /internal/conversations/{conversationId}/runs/by-request/{requestId}:
+    get:
+      operationId: find-run-by-request
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: requestId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - bearer: []
+          internal: []
+      summary: requestId 로 run 찾기
+      tags:
+        - internal
+  /internal/runs/interrupt-orphaned:
+    post:
+      operationId: interrupt-orphaned-runs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrphanedOutputBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: 모든 running run 끊기 (에이전트 재시작 때)
+      tags:
+        - internal
+  /internal/runs/{runId}:
+    patch:
+      operationId: update-run
+      parameters:
+        - in: path
+          name: runId
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRunInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateRunResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      security:
+        - internal: []
+      summary: run 진행 상황 적기
+      tags:
+        - internal
   /oidc/{issuerTeamId}/.well-known/openid-configuration:
     get:
       operationId: oidc-discovery

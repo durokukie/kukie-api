@@ -115,3 +115,15 @@ func TestAuthDefaultsMatchKotlin(t *testing.T) {
 	assert.True(t, cfg.Features.Serving)
 	assert.False(t, cfg.Features.Hosting, "큐 주소가 없으면 호스팅은 꺼져 있다")
 }
+
+// 게이트웨이 토큰은 에이전트 토큰과 달라야 한다 (Kotlin InternalProperties).
+func TestInternalTokens(t *testing.T) {
+	cfg, err := LoadFrom(fakeEnv(map[string]string{"KUKIE_INTERNAL_TOKEN": "agent", "KUKIE_GATEWAY_INTERNAL_TOKEN": "gw"}))
+	require.NoError(t, err)
+	assert.Equal(t, Internal{Token: "agent", GatewayToken: "gw"}, cfg.Internal)
+
+	for _, gw := range []string{"agent", "   "} {
+		_, err = LoadFrom(fakeEnv(map[string]string{"KUKIE_INTERNAL_TOKEN": "agent", "KUKIE_GATEWAY_INTERNAL_TOKEN": gw}))
+		assert.ErrorContains(t, err, "KUKIE_GATEWAY_INTERNAL_TOKEN", gw)
+	}
+}

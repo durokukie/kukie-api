@@ -53,6 +53,7 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 	authn := auth.NewAuthenticator(tokens, cookies, activity.NewRecorder(rdb.Client, logger))
 	authSvc := auth.NewService(pool, tokens, sessions, github)
 	teamSvc := team.NewService(pool, team.NewLinkCodec(cfg.Auth.JWTSecret), team.LogMailer{Logger: logger})
+	chatSvc := chat.NewService(pool)
 
 	health := httpapi.NewHealth(map[string]httpapi.Pinger{"db": pool, "redis": rdb}, logger)
 	e, api := httpapi.New(httpapi.Deps{
@@ -66,7 +67,8 @@ func New(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, rdb *redis.
 			inbox.NewHandler(pool, authn),
 			issuer,
 			cluster.NewHandler(cluster.NewService(pool, logger, cipher, cluster.NewAddressChecker(cfg.Cluster.AllowLocal)), authn),
-			chat.NewHandler(chat.NewService(pool), authn),
+			chat.NewHandler(chatSvc, authn),
+			chat.NewInternalHandler(chatSvc, authn, auth.NewInternalGuard(cfg.Internal.Token)),
 		},
 	})
 	return &App{Echo: e, API: api, Health: health, GitHub: github, OIDC: issuer}, nil

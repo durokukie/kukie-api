@@ -20,7 +20,7 @@ type Module interface {
 //	team, inbox   /teams, /inbox                                                3      옮김
 //	cluster       /clusters, /clusters/aws, /clusters/oke, /aws/install/{code},  4·5
 //	              /oke/install/{code}, /oidc/{issuerTeamId}, /internal/clusters
-//	chat          /conversations, /internal/conversations, /internal/runs       6      /conversations 만들기·목록·상세·이름·삭제 옮김
+//	chat          /conversations, /internal/conversations, /internal/runs       6      /conversations·/internal 옮김. worklog 아직
 //	actionplan    /action-plans                                                 6
 //	report        /reports                                                      6
 //	gitops        /github-app, /teams/{teamId}/github-app, …/manifest-repos     6

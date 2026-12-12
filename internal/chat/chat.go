@@ -1,7 +1,8 @@
 // Package chat 은 대화(채팅 방)와 그 요청 기록(run)이다.
 //
-// 옮긴 것: 화면이 쓰는 /conversations 만들기·목록·상세·이름 바꾸기·삭제 (Kotlin ChatController).
-// 아직: 작업 기록(worklog), 에이전트가 쓰는 /internal/conversations·/internal/runs.
+// 옮긴 것: 화면이 쓰는 /conversations 만들기·목록·상세·이름 바꾸기·삭제 (Kotlin ChatController),
+// 에이전트가 쓰는 /internal/conversations·/internal/runs (Kotlin InternalChatController·InternalRunController).
+// 아직: 작업 기록(worklog).
 package chat
 
 import (
