@@ -98,6 +98,14 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 2회차 — 2026-12-12, 같은 Kotlin 커밋, PR #22 둘째 커밋
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48939174197). **132 단계 중 131 같음, 알고 받아들인 차이 1, 다름 0.**
+
+- 1회차에서 고친 것(검증 문구, Actuator 미디어 타입, 가짜 GitHub 주소)이 모두 같아졌다.
+- 새로 더한 검증 단계 13개도 모두 같다: 공백만 있는 값(`must not be blank`), 길이 초과(`size must be between 0 and N`), 줄바꿈 든 팀 이름(Kotlin 의 한국어 @Pattern 문구), NBSP 만 있는 팀 이름(둘 다 통과 — Java `trim()` 은 NBSP 를 지우지 않는다), 비우려는 클러스터 이름, 호출 없는 승인(`must be true`).
+- ⚠️ 1개: 계획 상세 `markdown` 의 YAML 따옴표 (알고 있는 차이).
+
 ### 1회차 — 2026-12-12, kukie-server `develop` (7ad9171), PR #22 첫 커밋
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48938426334). **119 단계 중 110 같음, 7 다름.**

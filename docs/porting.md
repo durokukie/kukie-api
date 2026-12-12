@@ -13,19 +13,21 @@ Kotlin 서버(`durokukie/kukie-server`, `develop`)에서 무엇을 옮겼는지,
 
 ## 도메인별
 
+비교 열의 ✅ 는 [2회차 비교](compare.md#2회차--2026-12-12-같은-kotlin-커밋-pr-22-둘째-커밋)(132 단계 중 131 같음, 1 은 알고 있는 차이) 기준이다.
+
 | 도메인 | 경로 | PR | 시험 | 비교 | 실제 |
 | -- | -- | -- | -- | -- | -- |
-| 뼈대·health | `/actuator/health*` | #1, #2 | ✅ | 아래 결과 | ❌ |
-| 로그인 (GitHub) | `/auth/oauth/github`, `/auth/refresh`, `/auth/logout`, `/users/me` | #3 | ✅ (JWT·쿠키·Redis 세션 Lua 를 Kotlin 과 같게) | `/users/me` 만 | ❌ |
-| Flyway V40 | — | #4 | ✅ | 같은 스키마 위에서 돈다 | ❌ |
-| 팀·초대·초대함 | `/teams/**`, `/inbox/**` | #5 | ✅ | 아래 결과 | ❌ |
-| 클러스터 (kubeconfig) | `/clusters/**` | #6, #13 | ✅ (자격 정보 암호문을 JDK 로 만들어 Go 가 푸는 시험 포함) | 아래 결과 | ❌ |
-| Kukie OIDC | `/oidc/{teamId}/…` | #14 | ✅ (RFC 7638 kid 예시값) | discovery 만 | ❌ |
-| 대화 | `/conversations/**` | #15 | ✅ | 아래 결과 | ❌ |
-| 에이전트 내부 API | `/internal/conversations/**`, `/internal/runs/**` | #16 | ✅ | 아래 결과 | ❌ (kukie-agent 를 붙여 보지 않음) |
-| 작업 기록 | `/conversations/{id}/worklog(/markdown)` | #17 | ✅ (`WorklogMarkdownTest`, `ChatIntegrationTest` 작업내역 경우) | 아래 결과 | ❌ |
-| Action Plan | `/action-plans/**`, `/internal/runs/{id}/plans`, `/internal/plans/**` | #18, #19 | ✅ (`InternalActionPlanIntegrationTest` 19, `ActionPlanIntegrationTest` 6) | 아래 결과 | ❌ |
-| GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | 아래 결과 | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
+| 뼈대·health | `/actuator/health*` | #1, #2 | ✅ | ✅ | ❌ |
+| 로그인 (GitHub) | `/auth/oauth/github`, `/auth/refresh`, `/auth/logout`, `/users/me` | #3 | ✅ (JWT·쿠키·Redis 세션 Lua 를 Kotlin 과 같게) | ✅ (`/users/me`, 토큰 없음·망가짐) — OAuth 교환은 아직 | ❌ |
+| Flyway V40 | — | #4 | ✅ | ✅ (두 서버가 각자 만든 같은 스키마 위에서 돈다) | ❌ |
+| 팀·초대·초대함 | `/teams/**`, `/inbox/**` | #5 | ✅ | ✅ | ❌ |
+| 클러스터 (kubeconfig) | `/clusters/**` | #6, #13 | ✅ (자격 정보 암호문을 JDK 로 만들어 Go 가 푸는 시험 포함) | ✅ | ❌ |
+| Kukie OIDC | `/oidc/{teamId}/…` | #14 | ✅ (RFC 7638 kid 예시값) | ✅ (discovery) | ❌ |
+| 대화 | `/conversations/**` | #15 | ✅ | ✅ | ❌ |
+| 에이전트 내부 API | `/internal/conversations/**`, `/internal/runs/**` | #16 | ✅ | ✅ | ❌ (kukie-agent 를 붙여 보지 않음) |
+| 작업 기록 | `/conversations/{id}/worklog(/markdown)` | #17 | ✅ (`WorklogMarkdownTest`, `ChatIntegrationTest` 작업내역 경우) | ✅ | ❌ |
+| Action Plan | `/action-plans/**`, `/internal/runs/{id}/plans`, `/internal/plans/**` | #18, #19 | ✅ (`InternalActionPlanIntegrationTest` 19, `ActionPlanIntegrationTest` 6) | ✅ | ❌ |
+| GitOps | `/teams/{id}/github-app/**`, `/github-app/setup`, `/clusters/{id}/manifest-repos/**`, `/internal/clusters/{id}/manifest-repos/**` | #20, #21 | ✅ (가짜 GitHub HTTP 서버로 7개 시험 파일) | ✅ | ❌ (실제 `kukie-gitops-dev` 앱으로 안 해 봄) |
 
 ## 아직 옮기지 않은 것
 
