@@ -121,6 +121,24 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 9~14회차 — 2026-12-12, PR #31~#37 (계정, Oracle·AWS 연결)
+
+PR 마다 마지막 실행만 적는다. 모두 **다름 0** 이다.
+
+| 회차 | PR | 실행 로그 | 같음 · 알고 받아들인 차이 | 옮긴 경로 |
+| -- | -- | -- | -- | -- |
+| 9 | #31 이메일 계정·SES | [48957810115](https://github.com/durokukie/kukie-api/actions/runs/48957810115) | 196 · 2 | 89 / 185 |
+| 10 | #32 Google·GitHub 연결·앱 넘겨주기 | [48960501195](https://github.com/durokukie/kukie-api/actions/runs/48960501195) | 208 · 2 | 93 |
+| 11 | #33 탈퇴 | [48961088634](https://github.com/durokukie/kukie-api/actions/runs/48961088634) | 213 · 2 | 94 |
+| 12 | #34 OKE 한 줄 설치 | [48963204269](https://github.com/durokukie/kukie-api/actions/runs/48963204269) | 239 · 1 | — |
+| 13 | #35 Oracle 계정 연결·OKE 등록 | [48964322773](https://github.com/durokukie/kukie-api/actions/runs/48964322773) | 283 · 2 | 105 |
+| 14 | #37 AWS 연결·EKS 등록 | [48965057345](https://github.com/durokukie/kukie-api/actions/runs/48965057345) | 353 · 1 | 115 |
+
+- 메일을 실제로 보내는 경로는 뺐다(두 서버 모두 SES 자격 증명이 없다). 로그인·비밀번호 바꾸기는 두 DB 에 같은 bcrypt 해시를 넣어 비교했다.
+- 앱 넘겨주기 코드(32바이트 base64url)는 `<handoff-code>` 로 정규화한다. 탈퇴한 회원 행은 두 DB 에서 읽어 기대값(`Want`)과 맞춘다.
+- Oracle: 서버마다 가짜 OCI 를 붙였다. 연결 코드와 고객 테넌시 이름(`kukie-<팀 id 끝 12자리>`)은 정규화한다. 연결 마치기의 성공 경로는 진짜 identity domain 주소(`idcs-….identity.oraclecloud.com`)만 받아서 비교하지 못하고 입력 검사까지만 본다. 성공 경로는 Go 시험에서 확인했다.
+- AWS: 7회차에 "Kotlin 의 STS 주소를 바꿀 수 없다"고 적었지만, Kotlin 도 `AWS_ENDPOINT_URL_STS`·`_EKS` 를 따른다. 그래서 서버마다 가짜 AWS 를 붙여 후보·등록·한 줄 마치기·레벨 바꾸기·해제까지 비교했고, 가짜 EKS 가 받은 쓰기 호출도 `Want` 로 맞췄다. 이때 찾은 Kotlin 동작: 역할 붙여 넣기에서 `gpuNodeControl` 이 빠지면 기본값이 있어도 400 이다. Go 도 같게 고쳤다.
+
 ### 8회차 — 2026-12-12, PR #27 (경로 지도, 진짜 Prometheus)
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48947853169). **163 단계 중 158 같음, 알고 받아들인 차이 2, 다름 0.**
