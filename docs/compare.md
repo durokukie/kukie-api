@@ -114,6 +114,14 @@ go run ./cmd/compare -kotlin-jar ../kukie-server/build/libs/app.jar -go-bin bin/
 
 새로 돌릴 때마다 위에 덧붙인다: 날짜, Kotlin 커밋, 결과 수, 찾은 차이와 처리.
 
+### 7회차 — 2026-12-12, PR #26 (EKS·OKE 토큰)
+
+[실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48946708958). **158 단계 중 154 같음, 알고 받아들인 차이 2, 다름 0.**
+
+- 서버마다 가짜 OCI identity domain 을 붙이고 Oracle 계정 연결·OKE 클러스터를 DB 에 넣었다. 두 서버 모두 세션 키로 UPST 를 받아 OKE 토큰을 만들고, 가짜 Kubernetes API 를 그 토큰으로 읽어 지표 든 주간 보고서를 만들었다. 가짜 API 가 OKE 토큰으로 받은 요청은 22 개(서버마다 서비스 찾기 1 + 쿼리 10), 토큰 교환 횟수도 같았다.
+- 첫 시도는 비교 장치 실수였다: OKE 클러스터를 Prometheus 클러스터와 같은 주소·namespace 로 넣어 `uk_cluster_team_api_server_namespace` 에 걸렸다. namespace 를 바꿔 다시 돌렸다.
+- EKS 는 Kotlin 의 STS 주소를 바꿀 수 없어 비교하지 못했다 (Go 단위 시험만).
+
 ### 6회차 — 2026-12-12, PR #25 (고객 클러스터 API·Prometheus 지표)
 
 [실행 로그](https://github.com/durokukie/kukie-api/actions/runs/48944414568). **153 단계 중 152 같음, 알고 받아들인 차이 1, 다름 0.** (첫 시도는 Kotlin 빌드가 Maven Central 429 로 멈춰 다시 돌렸다.)
