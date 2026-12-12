@@ -22,26 +22,26 @@ const (
 	newAppTarget = "_new"
 )
 
-// CommandAccount 는 명령의 owner 다. Kotlin 명령은 NON_NULL 이라 빈 칸은 쓰지 않는다.
+// HostingCommandAccount 는 명령의 owner 다. NON_NULL 은 명령 자체의 칸에만 걸려 owner·repo 안의 null 은 쓴다 (Kotlin 과 같다).
 type HostingCommandAccount struct {
 	ID    int64   `json:"id"`
-	Login *string `json:"login,omitempty"`
-	Type  *string `json:"type,omitempty"`
+	Login *string `json:"login"`
+	Type  *string `json:"type"`
 }
 
-// CommandRepo 는 명령의 repo 다.
+// HostingCommandRepo 는 명령의 repo 다.
 type HostingCommandRepo struct {
-	ID       *int64 `json:"id,omitempty"`
+	ID       *int64 `json:"id"`
 	FullName string `json:"fullName"`
 }
 
-// CommandSource 는 업로드 명령에만: 서버가 받아 둔 폴더의 키와 업로드 id(커밋 sha 자리).
+// HostingCommandSource 는 업로드 명령에만: 서버가 받아 둔 폴더의 키와 업로드 id(커밋 sha 자리).
 type HostingCommandSource struct {
 	Key string `json:"key"`
 	SHA string `json:"sha"`
 }
 
-// Command 는 배포기에 보내는 명령이다 (Kotlin HostingCommand, @JsonInclude(NON_NULL)).
+// HostingCommand 는 배포기에 보내는 명령이다 (Kotlin HostingCommand, @JsonInclude(NON_NULL)).
 type HostingCommand struct {
 	Version    int                   `json:"version"`
 	CommandID  string                `json:"commandId"`

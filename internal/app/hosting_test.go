@@ -203,7 +203,7 @@ func TestHostingCommands(t *testing.T) {
 	require.Len(t, msgs, 1)
 	assert.Equal(t, body["commandId"], msgs[0]["commandId"])
 	assert.Equal(t, "deploy", msgs[0]["type"])
-	assert.Equal(t, map[string]any{"fullName": "Recklehs/shop"}, msgs[0]["repo"], "목록의 이름으로 보낸다")
+	assert.Equal(t, map[string]any{"id": nil, "fullName": "Recklehs/shop"}, msgs[0]["repo"], "목록의 이름으로 보낸다")
 	assert.NotContains(t, msgs[0], "app")
 	// 배포 시작은 계정마다 곧바로 다시 보낼 수 없다
 	st, code = e.errCode("POST", "/hosting/apps", `{"repository":"Recklehs/shop-frontend"}`, e.gh)
@@ -274,7 +274,7 @@ func TestHostingJoin(t *testing.T) {
 	st, code := e.errCode("POST", "/hosting/membership", `{"agreed":false}`, e.gh)
 	assert.Equal(t, [2]any{400, "HOSTING_NOTICE_NOT_AGREED"}, [2]any{st, code})
 	st, code = e.errCode("POST", "/hosting/membership", `{}`, e.gh)
-	assert.Equal(t, [2]any{400, "HOSTING_NOTICE_NOT_AGREED"}, [2]any{st, code}, "빠진 Boolean 은 false")
+	assert.Equal(t, [2]any{400, "BAD_REQUEST"}, [2]any{st, code}, "빠진 Boolean 은 본문을 읽지 못한 것")
 
 	// 연결한 뒤 GitHub 계정 이름을 바꿨으면 신청할 수 없다. 거절돼도 대기 시간은 그대로다
 	e.login = "renamed"

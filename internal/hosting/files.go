@@ -12,33 +12,33 @@ import (
 // fileVersion 은 Kotlin HostingFile.VERSION 이다.
 const fileVersion = 1
 
-// Account 는 Kotlin HostingAccount 다.
+// HostingAccount 는 Kotlin HostingAccount 다.
 type HostingAccount struct {
 	ID    int64   `json:"id"`
 	Login *string `json:"login"`
 	Type  *string `json:"type"`
 }
 
-// Repo 는 Kotlin HostingRepo 다.
+// HostingRepo 는 Kotlin HostingRepo 다.
 type HostingRepo struct {
 	ID       *int64 `json:"id"`
 	FullName string `json:"fullName"`
 }
 
-// Source 는 레포 없이 만든 앱의 출처다 (Kotlin HostingSource). 코딩 에이전트가 올린 폴더면 upload.
+// HostingSource 는 레포 없이 만든 앱의 출처다 (Kotlin HostingSource). 코딩 에이전트가 올린 폴더면 upload.
 type HostingSource struct {
 	Type string `json:"type"`
 }
 
 const sourceUpload = "upload"
 
-// Commit 은 Kotlin HostingCommit 이다.
+// HostingCommit 은 Kotlin HostingCommit 이다.
 type HostingCommit struct {
 	SHA     string  `json:"sha"`
 	Message *string `json:"message"`
 }
 
-// Config 는 Kotlin HostingConfig 다.
+// HostingConfig 는 Kotlin HostingConfig 다.
 type HostingConfig struct {
 	Port     int     `json:"port"`
 	Size     string  `json:"size"`
@@ -48,7 +48,7 @@ type HostingConfig struct {
 	Database *bool   `json:"database"`
 }
 
-// Build 는 커밋이 어떻게 빌드됐는지다 (Kotlin HostingBuild).
+// HostingBuild 는 커밋이 어떻게 빌드됐는지다 (Kotlin HostingBuild).
 type HostingBuild struct {
 	Method    string            `json:"method"`
 	Providers []string          `json:"providers"`
@@ -69,19 +69,19 @@ func (b *HostingBuild) CorrectionNotice() *string {
 	return &s
 }
 
-// Failure 는 Kotlin HostingFailure 다.
+// HostingFailure 는 Kotlin HostingFailure 다.
 type HostingFailure struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
-// RetryRef 는 시작하지 못한 배포(of)를 서버가 start 로 한 번 더 배포한 것이다 (Kotlin HostingRetryRef).
+// HostingRetryRef 는 시작하지 못한 배포(of)를 서버가 start 로 한 번 더 배포한 것이다 (Kotlin HostingRetryRef).
 type HostingRetryRef struct {
 	Of    string `json:"of"`
 	Start string `json:"start"`
 }
 
-// Latest 는 앱의 마지막 배포 요약이다 (Kotlin HostingLatest).
+// HostingLatest 는 앱의 마지막 배포 요약이다 (Kotlin HostingLatest).
 type HostingLatest struct {
 	DeploymentID string           `json:"deploymentId"`
 	CommandID    *string          `json:"commandId"`
@@ -90,7 +90,7 @@ type HostingLatest struct {
 	At           jsontime.Instant `json:"at"`
 }
 
-// App 은 앱 파일(apps/<team>/<app>.json)이다 (Kotlin HostingApp). repo 와 source 가운데 하나만 있다.
+// HostingApp 은 앱 파일(apps/<team>/<app>.json)이다 (Kotlin HostingApp). repo 와 source 가운데 하나만 있다.
 type HostingApp struct {
 	Version    int            `json:"version"`
 	Owner      HostingAccount `json:"owner"`
@@ -113,7 +113,7 @@ func (a *HostingApp) deploymentPrefix() string {
 	return "deployments/" + a.Team + "/" + a.App + "/" + a.Generation + "/"
 }
 
-// Deployment 는 배포 기록(deployments/<team>/<app>/<generation>/<id>.json)이다 (Kotlin HostingDeployment).
+// HostingDeployment 는 배포 기록(deployments/<team>/<app>/<generation>/<id>.json)이다 (Kotlin HostingDeployment).
 type HostingDeployment struct {
 	Version      int               `json:"version"`
 	DeploymentID string            `json:"deploymentId"`
@@ -138,7 +138,7 @@ type HostingDeployment struct {
 
 func (d *HostingDeployment) version() int { return d.Version }
 
-// Suspension 은 정지된 앱(apps/_suspended/<team>/<app>.json)이다 (Kotlin HostingSuspension).
+// HostingSuspension 은 정지된 앱(apps/_suspended/<team>/<app>.json)이다 (Kotlin HostingSuspension).
 type HostingSuspension struct {
 	Version int              `json:"version"`
 	Team    string           `json:"team"`
@@ -149,14 +149,14 @@ type HostingSuspension struct {
 
 func (s *HostingSuspension) version() int { return s.Version }
 
-// RepoItem 은 Kotlin HostingRepoItem 이다.
+// HostingRepoItem 은 Kotlin HostingRepoItem 이다.
 type HostingRepoItem struct {
 	ID       *int64 `json:"id"`
 	FullName string `json:"fullName"`
 	Private  bool   `json:"private"`
 }
 
-// RepoList 는 계정이 GitHub App 에 허용한 레포(apps/_repos/<team>.json)다 (Kotlin HostingRepoList).
+// HostingRepoList 는 계정이 GitHub App 에 허용한 레포(apps/_repos/<team>.json)다 (Kotlin HostingRepoList).
 type HostingRepoList struct {
 	Version int               `json:"version"`
 	Owner   HostingAccount    `json:"owner"`
@@ -167,7 +167,7 @@ type HostingRepoList struct {
 
 func (r *HostingRepoList) version() int { return r.Version }
 
-// Member 는 가입한 계정(apps/_members/<id>.json)이다 (Kotlin HostingMember).
+// HostingMember 는 가입한 계정(apps/_members/<id>.json)이다 (Kotlin HostingMember).
 type HostingMember struct {
 	Version int            `json:"version"`
 	Owner   HostingAccount `json:"owner"`
@@ -175,7 +175,7 @@ type HostingMember struct {
 
 func (m *HostingMember) version() int { return m.Version }
 
-// AllowedList 는 운영자가 넣어 준 계정(apps/_allowed.json)이다 (Kotlin HostingAllowedList).
+// HostingAllowedList 는 운영자가 넣어 준 계정(apps/_allowed.json)이다 (Kotlin HostingAllowedList).
 type HostingAllowedList struct {
 	Version int      `json:"version"`
 	IDs     []int64  `json:"ids"`
@@ -184,7 +184,7 @@ type HostingAllowedList struct {
 
 func (l *HostingAllowedList) version() int { return l.Version }
 
-// SkippedPush 는 배포기가 거절한 마지막 push 나 명령(apps/_skipped/<team>.json)이다 (Kotlin SkippedPush).
+// HostingSkippedPush 는 배포기가 거절한 마지막 push 나 명령(apps/_skipped/<team>.json)이다 (Kotlin SkippedPush).
 type HostingSkippedPush struct {
 	Version   int              `json:"version"`
 	Sender    HostingAccount   `json:"sender"`
@@ -197,14 +197,14 @@ type HostingSkippedPush struct {
 
 func (s *HostingSkippedPush) version() int { return s.Version }
 
-// Exit 은 앱 컨테이너가 마지막으로 끝난 까닭이다 (Kotlin HostingExit).
+// HostingExit 은 앱 컨테이너가 마지막으로 끝난 까닭이다 (Kotlin HostingExit).
 type HostingExit struct {
 	Reason   string           `json:"reason"`
 	ExitCode int              `json:"exitCode"`
 	At       jsontime.Instant `json:"at"`
 }
 
-// Runtime 은 앱이 지금 어떤지(apps/_runtime/<team>/<app>.json)다 (Kotlin HostingRuntime).
+// HostingRuntime 은 앱이 지금 어떤지(apps/_runtime/<team>/<app>.json)다 (Kotlin HostingRuntime).
 type HostingRuntime struct {
 	Version  int              `json:"version"`
 	Team     string           `json:"team"`
@@ -219,7 +219,7 @@ type HostingRuntime struct {
 
 func (r *HostingRuntime) version() int { return r.Version }
 
-// DBExport 는 팀 DB 내보내기 하나(deployments/<team>/_db/<exportId>.json)다 (Kotlin HostingDbExport).
+// HostingDbExport 는 팀 DB 내보내기 하나(deployments/<team>/_db/<exportId>.json)다 (Kotlin HostingDbExport).
 type HostingDbExport struct {
 	Version   int              `json:"version"`
 	ExportID  string           `json:"exportId"`
@@ -233,7 +233,7 @@ type HostingDbExport struct {
 
 func (d *HostingDbExport) version() int { return d.Version }
 
-// PastApp 은 지운 앱(또는 그 전 세대)과 남은 배포 기록(최신순)이다 (Kotlin HostingPastApp).
+// HostingPastApp 은 지운 앱(또는 그 전 세대)과 남은 배포 기록(최신순)이다 (Kotlin HostingPastApp).
 type HostingPastApp struct {
 	App         string
 	Generation  string

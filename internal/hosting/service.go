@@ -74,7 +74,7 @@ func NewService(d Deps, s Settings) *Service {
 // Keys 는 에이전트 키 확인이다 (인증 미들웨어가 쓴다).
 func (s *Service) Keys() *Keys { return s.keys }
 
-// CommandResponse 는 Kotlin HostingCommandResponse 다.
+// HostingCommandResponse 는 Kotlin HostingCommandResponse 다.
 type HostingCommandResponse struct {
 	CommandID string `json:"commandId" doc:"배포 시작과 재배포는 앱의 latest.commandId 가 이 값이 되면 시작된 것이다"`
 }
@@ -104,7 +104,7 @@ func (s *Service) send(ctx context.Context, userID uuid.UUID, c HostingCommand, 
 
 // ===== 앱 목록 =====
 
-// AppsResponse 는 Kotlin HostingAppsResponse 다.
+// HostingAppsResponse 는 Kotlin HostingAppsResponse 다.
 type HostingAppsResponse struct {
 	GitHubLogin  *string                      `json:"githubLogin" doc:"연결한 GitHub 계정명. null 이면 Kukie 계정으로 쓰고 있어 업로드로만 배포한다"`
 	Team         string                       `json:"team" doc:"앱 주소에 들어가는 팀 이름(<앱>--<팀>)"`
@@ -113,17 +113,17 @@ type HostingAppsResponse struct {
 	AppLimit     int                          `json:"appLimit"`
 	Apps         []HostingAppResponse         `json:"apps"`
 	SkippedPush  *SkippedPushResponse         `json:"skippedPush" doc:"배포를 시작하지 못한 마지막 요청이나 push. 없으면 null"`
-	Installation *HostingInstallationResponse `json:"installation" doc:"GitHub HostingApp 설치. null 이면 HostingApp 을 아직 설치하지 않았다"`
-	InstallURL   string                       `json:"installUrl" doc:"GitHub HostingApp 설치 페이지"`
+	Installation *HostingInstallationResponse `json:"installation" doc:"GitHub App 설치. null 이면 App 을 아직 설치하지 않았다"`
+	InstallURL   string                       `json:"installUrl" doc:"GitHub App 설치 페이지"`
 }
 
-// InstallationResponse 는 Kotlin HostingInstallationResponse 다.
+// HostingInstallationResponse 는 Kotlin HostingInstallationResponse 다.
 type HostingInstallationResponse struct {
 	Allowed      bool              `json:"allowed"`
 	Repositories []HostingRepoItem `json:"repositories"`
 }
 
-// AppResponse 는 Kotlin HostingAppResponse 다.
+// HostingAppResponse 는 Kotlin HostingAppResponse 다.
 type HostingAppResponse struct {
 	App        string                     `json:"app"`
 	Repository *string                    `json:"repository"`
@@ -134,7 +134,7 @@ type HostingAppResponse struct {
 	Suspended  *HostingSuspensionResponse `json:"suspended"`
 }
 
-// SuspensionResponse 는 Kotlin HostingSuspensionResponse 다.
+// HostingSuspensionResponse 는 Kotlin HostingSuspensionResponse 다.
 type HostingSuspensionResponse struct {
 	Code string           `json:"code"`
 	At   jsontime.Instant `json:"at"`
@@ -377,12 +377,12 @@ func (s *Service) StartDBExport(ctx context.Context, userID uuid.UUID) (*Hosting
 	return s.send(ctx, userID, dbExportCommand(account, s.now()), nil)
 }
 
-// DBExportsResponse 는 Kotlin HostingDbExportsResponse 다.
+// HostingDbExportsResponse 는 Kotlin HostingDbExportsResponse 다.
 type HostingDbExportsResponse struct {
 	Exports []HostingDbExportResponse `json:"exports" doc:"최신순, 10건까지"`
 }
 
-// DBExportResponse 는 Kotlin HostingDbExportResponse 다.
+// HostingDbExportResponse 는 Kotlin HostingDbExportResponse 다.
 type HostingDbExportResponse struct {
 	ExportID    string           `json:"exportId"`
 	Phase       string           `json:"phase" doc:"running, succeeded, failed"`
@@ -457,12 +457,12 @@ func (s *Service) PastBuildLog(ctx context.Context, userID uuid.UUID, app, gener
 	return *l, nil
 }
 
-// HistoryResponse 는 Kotlin HostingHistoryResponse 다.
+// HostingHistoryResponse 는 Kotlin HostingHistoryResponse 다.
 type HostingHistoryResponse struct {
 	Apps []HostingPastAppResponse `json:"apps" doc:"지운 앱과, 지우고 같은 이름으로 다시 만든 앱의 그 전 세대. 최근 배포순, 20개까지"`
 }
 
-// PastAppResponse 는 Kotlin HostingPastAppResponse 다.
+// HostingPastAppResponse 는 Kotlin HostingPastAppResponse 다.
 type HostingPastAppResponse struct {
 	App         string              `json:"app"`
 	Generation  string              `json:"generation"`
@@ -497,7 +497,7 @@ func (s *Service) History(ctx context.Context, userID uuid.UUID) (*HostingHistor
 	return out, nil
 }
 
-// RuntimeResponse 는 Kotlin HostingRuntimeResponse 다.
+// HostingRuntimeResponse 는 Kotlin HostingRuntimeResponse 다.
 type HostingRuntimeResponse struct {
 	State    string           `json:"state" doc:"running, starting, crashing, sleeping. 모르는 값도 올 수 있다"`
 	Replicas int              `json:"replicas"`
@@ -514,7 +514,7 @@ func runtimeResponse(r *HostingRuntime) *HostingRuntimeResponse {
 	return &HostingRuntimeResponse{State: r.State, Replicas: r.Replicas, Ready: r.Ready, Restarts: r.Restarts, LastExit: r.LastExit, Since: r.Since}
 }
 
-// RecordResponse 는 앱 기록 내려받기다 (Kotlin HostingAppRecordResponse).
+// HostingAppRecordResponse 는 앱 기록 내려받기다 (Kotlin HostingAppRecordResponse).
 type HostingAppRecordResponse struct {
 	ExportedAt  jsontime.Instant        `json:"exportedAt"`
 	App         HostingAppResponse      `json:"app"`
@@ -687,7 +687,7 @@ func displayCode(code string) string {
 	return strings.Join(parts, "-")
 }
 
-// LoginResponse 는 Kotlin HostingAgentLoginResponse 다.
+// HostingAgentLoginResponse 는 Kotlin HostingAgentLoginResponse 다.
 type HostingAgentLoginResponse struct {
 	Code      string `json:"code" doc:"허용 화면에 보이는 코드"`
 	LoginURL  string `json:"loginUrl" doc:"허용 화면 주소({WEB_APP_URL}/?go=agent&code=<code>)"`
@@ -819,7 +819,7 @@ func (s *Service) decide(ctx context.Context, hash string, l agentLogin) error {
 	return nil
 }
 
-// LoginRequestResponse 는 Kotlin HostingAgentLoginRequestResponse 다.
+// HostingAgentLoginRequestResponse 는 Kotlin HostingAgentLoginRequestResponse 다.
 type HostingAgentLoginRequestResponse struct {
 	Code        string           `json:"code"`
 	RequestedAt jsontime.Instant `json:"requestedAt" doc:"에이전트가 로그인을 시작한 시각. 지금 요청한 것이 아니면 남에게 받은 코드일 수 있다"`

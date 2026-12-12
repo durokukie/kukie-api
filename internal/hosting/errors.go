@@ -10,7 +10,7 @@ import (
 var (
 	ErrAppNotFound          = apperr.New(http.StatusNotFound, "HOSTING_APP_NOT_FOUND", "호스팅 앱을 찾을 수 없습니다.")
 	ErrLogNotFound          = apperr.New(http.StatusNotFound, "HOSTING_LOG_NOT_FOUND", "빌드 로그가 없습니다. 빌드가 끝나기 전이거나 보관 기간(30일)이 지났습니다.")
-	ErrRepositoryNotFound   = apperr.New(http.StatusNotFound, "HOSTING_REPOSITORY_NOT_FOUND", "배포할 수 있는 레포가 아닙니다. GitHub HostingApp 에 이 레포를 허용했는지 확인해 주세요.")
+	ErrRepositoryNotFound   = apperr.New(http.StatusNotFound, "HOSTING_REPOSITORY_NOT_FOUND", "배포할 수 있는 레포가 아닙니다. GitHub App 에 이 레포를 허용했는지 확인해 주세요.")
 	ErrNotAllowed           = apperr.New(http.StatusForbidden, "HOSTING_NOT_ALLOWED", "아직 호스팅 사용 신청을 하지 않은 계정입니다. Kukie 의 앱 배포 화면에서 사용 신청을 먼저 해 주세요.")
 	ErrGitHubLoginChanged   = apperr.New(http.StatusConflict, "HOSTING_GITHUB_LOGIN_CHANGED", "GitHub 계정 이름이 연결했을 때와 다릅니다. GitHub 계정 연결을 끊고 다시 연결한 뒤 신청해 주세요.")
 	ErrNoticeNotAgreed      = apperr.New(http.StatusBadRequest, "HOSTING_NOTICE_NOT_AGREED", "서비스 종료일 안내에 동의해야 신청할 수 있습니다.")

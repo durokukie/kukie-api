@@ -51,7 +51,7 @@ func TestCommandShape(t *testing.T) {
 	assert.EqualValues(t, 1, del["version"])
 	assert.Equal(t, "delete", del["type"])
 	assert.EqualValues(t, 127021195, del["owner"].(map[string]any)["id"])
-	assert.Equal(t, map[string]any{"fullName": "Recklehs/shop"}, del["repo"])
+	assert.Equal(t, map[string]any{"id": nil, "fullName": "Recklehs/shop"}, del["repo"])
 	assert.Equal(t, "recklehs", del["team"])
 	assert.Equal(t, "shop", del["app"])
 	assert.Equal(t, "20261101T031500Z", del["generation"])
@@ -73,7 +73,7 @@ func TestCommandShape(t *testing.T) {
 	cj := commandJSON(t, connectCommand(account, uploaded, "Recklehs/shop-frontend"))
 	assert.Equal(t, "connect", cj["type"])
 	assert.Equal(t, "Recklehs", cj["owner"].(map[string]any)["login"])
-	assert.Equal(t, map[string]any{"fullName": "Recklehs/shop-frontend"}, cj["repo"])
+	assert.Equal(t, map[string]any{"id": nil, "fullName": "Recklehs/shop-frontend"}, cj["repo"])
 	assert.Equal(t, "20261113T021500Z", cj["generation"])
 	ud := commandJSON(t, commandOf(cmdDelete, uploaded))
 	assert.NotContains(t, ud, "repo")
@@ -81,7 +81,7 @@ func TestCommandShape(t *testing.T) {
 
 	join := commandJSON(t, joinCommand(account))
 	assert.Equal(t, "join", join["type"])
-	assert.Equal(t, map[string]any{"id": float64(127021195), "login": "Recklehs"}, join["owner"])
+	assert.Equal(t, map[string]any{"id": float64(127021195), "login": "Recklehs", "type": nil}, join["owner"])
 	assert.NotContains(t, join, "app")
 	assert.NotContains(t, join, "repo")
 

@@ -74,7 +74,7 @@ type connectInput struct {
 
 type joinInput struct {
 	Body struct {
-		Agreed *bool `json:"agreed,omitempty" doc:"서비스 종료일(closesOn)에 앱과 데이터가 지워진다는 안내에 동의했는지. true 여야 신청됩니다"`
+		Agreed *bool `json:"agreed,omitempty" required:"false" doc:"서비스 종료일(closesOn)에 앱과 데이터가 지워진다는 안내에 동의했는지. true 여야 신청됩니다"`
 	}
 }
 
@@ -313,8 +313,11 @@ func (h *Handler) join(ctx context.Context, in *joinInput) (*commandOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	// Kotlin 의 Boolean 칸은 빠지거나 null 이면 false 로 읽힌다
-	out, err := h.svc.Join(ctx, userID, in.Body.Agreed != nil && *in.Body.Agreed)
+	// Kotlin 은 Boolean 칸이 빠지거나 null 이면 본문을 읽지 못한 것으로 본다
+	if in.Body.Agreed == nil {
+		return nil, apperr.BadRequest
+	}
+	out, err := h.svc.Join(ctx, userID, *in.Body.Agreed)
 	return &commandOutput{Body: out}, err
 }
 
@@ -392,5 +395,6 @@ func (h *Handler) token(ctx context.Context, in *formInput) (*TextOutput, error)
 		return &TextOutput{Status: http.StatusAccepted, ContentType: "application/json", Body: []byte(`{"status":"pending"}`)}, nil
 	}
 	// 에이전트가 파일로 받아 curl -H @파일 로 쓴다. 토큰이 화면과 대화 기록에 찍히지 않는다
-	return &TextOutput{Status: http.StatusOK, ContentType: textPlain, CacheControl: "no-store", Body: []byte("Authorization: Bearer " + key + "\n")}, nil
+	// Kotlin 은 MediaType.TEXT_PLAIN (charset 없음) 이다
+	return &TextOutput{Status: http.StatusOK, ContentType: "text/plain", CacheControl: "no-store", Body: []byte("Authorization: Bearer " + key + "\n")}, nil
 }

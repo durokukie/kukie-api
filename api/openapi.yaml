@@ -1105,11 +1105,11 @@ components:
             - string
             - "null"
         installUrl:
-          description: GitHub HostingApp 설치 페이지
+          description: GitHub App 설치 페이지
           type: string
         installation:
           $ref: "#/components/schemas/HostingInstallationResponse"
-          description: GitHub HostingApp 설치. null 이면 HostingApp 을 아직 설치하지 않았다
+          description: GitHub App 설치. null 이면 App 을 아직 설치하지 않았다
         joined:
           description: 호스팅을 쓸 수 있는 계정인지. false 면 사용 신청(POST /hosting/membership)을 먼저 해야 한다
           type: boolean

@@ -96,7 +96,7 @@ func (k *Keys) UserIDOf(ctx context.Context, key string) (uuid.UUID, bool, error
 	return found.UserID, true, nil
 }
 
-// KeyResponse 는 연결한 에이전트다 (Kotlin HostingAgentKeyResponse). lastUsedAt 은 1분 단위로 갱신된다.
+// HostingAgentKeyResponse 는 연결한 에이전트다 (Kotlin HostingAgentKeyResponse). lastUsedAt 은 1분 단위로 갱신된다.
 type HostingAgentKeyResponse struct {
 	ID         uuid.UUID        `json:"id"`
 	CreatedAt  jsontime.Instant `json:"createdAt"`

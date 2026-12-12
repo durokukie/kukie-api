@@ -141,7 +141,7 @@ func (a *Apps) AppOf(ctx context.Context, account Identity, app string) (*Hostin
 	return found, nil
 }
 
-// Deployment 는 지금 세대의 배포 기록 하나다. 30일이 지났으면 nil.
+// HostingDeployment 는 지금 세대의 배포 기록 하나다. 30일이 지났으면 nil.
 func (a *Apps) Deployment(ctx context.Context, app *HostingApp, deploymentID string) (*HostingDeployment, error) {
 	if !deploymentIDPattern.MatchString(deploymentID) {
 		return nil, nil
@@ -178,7 +178,7 @@ func (a *Apps) RequireOwned(ctx context.Context, userID uuid.UUID, app string) (
 	return found, nil
 }
 
-// Suspension 은 앱이 정지돼 있으면 그 기록이다. 주인 확인을 거친 앱에만 쓴다.
+// HostingSuspension 은 앱이 정지돼 있으면 그 기록이다. 주인 확인을 거친 앱에만 쓴다.
 func (a *Apps) Suspension(ctx context.Context, app *HostingApp) (*HostingSuspension, error) {
 	v := &HostingSuspension{}
 	ok, err := read(ctx, a, "apps/_suspended/"+app.Team+"/"+app.App+".json", v)
@@ -232,7 +232,7 @@ func (a *Apps) Allowed(ctx context.Context, account Identity) (bool, error) {
 	return false, nil
 }
 
-// RepoList 는 계정이 GitHub App 에 허용한 레포다. App 을 설치하지 않았으면 nil.
+// HostingRepoList 는 계정이 GitHub App 에 허용한 레포다. App 을 설치하지 않았으면 nil.
 func (a *Apps) RepoList(ctx context.Context, account Identity) (*HostingRepoList, error) {
 	v := &HostingRepoList{}
 	ok, err := read(ctx, a, "apps/_repos/"+account.Team()+".json", v)
@@ -422,7 +422,7 @@ func ownedBy(account Identity, ds []HostingDeployment) bool {
 	return len(owners) == 1 && owners[account.ID]
 }
 
-// Runtime 은 앱이 지금 실행 중인지, 잠들었는지다. 배포기가 아직 보지 않았으면 nil.
+// HostingRuntime 은 앱이 지금 실행 중인지, 잠들었는지다. 배포기가 아직 보지 않았으면 nil.
 func (a *Apps) Runtime(ctx context.Context, app *HostingApp) (*HostingRuntime, error) {
 	v := &HostingRuntime{}
 	ok, err := read(ctx, a, "apps/_runtime/"+app.Team+"/"+app.App+".json", v)
